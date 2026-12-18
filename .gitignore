@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/.tmp/
+.tmp_pytest/
+
+# Build outputs and local release binaries (uploaded to GitHub Releases instead)
+build/
+dist/
+.build_onefile/
+.build_test/
+*.spec.bak
+
+# Runtime / test data
+.runtime*/
+.portable_*/
+.onefile_*/
+.zipcheck/
+.testtmp/
+pytest-cache-files-*/
+DDR5TimingStudio_Data/
+
+# Logs and temporary files
+docs/_*.txt
+docs/_*.json
+docs/_theme_*.png
+tests/_last_run.txt
+
+# IDE / OS
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
+

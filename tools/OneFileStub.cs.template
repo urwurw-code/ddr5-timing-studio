@@ -1,0 +1,302 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Text;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("DDR5 Timing Studio __VERSION__")]
+[assembly: AssemblyDescription("Single-file launcher for DDR5 Timing Studio")]
+[assembly: AssemblyProduct("DDR5 Timing Studio")]
+[assembly: AssemblyFileVersion("__VERSION_FOUR__")]
+[assembly: AssemblyVersion("__VERSION_FOUR__")]
+
+internal static class OneFileStub
+{
+    private const string ResourceName = "DDR5Payload.zip";
+    private const string PayloadTag = "__PAYLOAD_TAG__";
+    private const string AppFolder = "DDR5TimingStudio";
+    private const string AppExe = "DDR5TimingStudio.exe";
+    private const string DataFolderName = "DDR5TimingStudio_Data";
+    private const string ReadyMarker = ".payload-ready";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        try
+        {
+            string runtimeDir = PrepareRuntime();
+            string exe = Path.Combine(runtimeDir, AppFolder, AppExe);
+            if (!File.Exists(exe))
+                throw new FileNotFoundException("Extracted application executable is missing.", exe);
+
+            ProcessStartInfo info = new ProcessStartInfo();
+            info.FileName = exe;
+            info.Arguments = JoinArguments(args);
+            info.WorkingDirectory = Path.GetDirectoryName(exe);
+            info.UseShellExecute = false;
+            SetPortableDataDirectory(info);
+            Process.Start(info);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                MessageBox.Show(
+                    "Could not start DDR5 Timing Studio.\n\n" + ex.Message,
+                    "DDR5 Timing Studio",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            catch
+            {
+            }
+            return 1;
+        }
+    }
+
+    private static string PrepareRuntime()
+    {
+        string[] candidates = BuildCandidateDirs();
+        Exception lastError = null;
+        foreach (string dir in candidates)
+        {
+            try
+            {
+                string exe = Path.Combine(dir, AppFolder, AppExe);
+                string marker = Path.Combine(dir, ReadyMarker);
+                if (File.Exists(exe) && File.Exists(marker))
+                    return dir;
+
+                ExtractTo(dir);
+                if (File.Exists(exe))
+                    return dir;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+            }
+        }
+        throw new InvalidOperationException(
+            "Unable to extract the embedded runtime. " +
+            (lastError == null ? "No writable directory found." : lastError.Message),
+            lastError);
+    }
+
+    private static string[] BuildCandidateDirs()
+    {
+        System.Collections.Generic.List<string> dirs = new System.Collections.Generic.List<string>();
+        string overrideDir = Environment.GetEnvironmentVariable("DDR5STUDIO_RUNTIME_DIR");
+        if (!String.IsNullOrWhiteSpace(overrideDir))
+            dirs.Add(Path.GetFullPath(overrideDir));
+
+        // Все пользовательские данные и распакованный рантайм — в одной папке
+        // DDR5TimingStudio_Data рядом с одиночным EXE. Это делает EXE портативным.
+        string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        if (!String.IsNullOrWhiteSpace(exeDir))
+            dirs.Add(Path.Combine(exeDir, DataFolderName, "runtime", PayloadTag));
+
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!String.IsNullOrWhiteSpace(local))
+            dirs.Add(Path.Combine(local, AppFolder, "runtime", PayloadTag));
+
+        string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (!String.IsNullOrWhiteSpace(roaming))
+            dirs.Add(Path.Combine(roaming, AppFolder, "runtime", PayloadTag));
+
+        dirs.Add(Path.Combine(Path.GetTempPath(), AppFolder, "runtime", PayloadTag));
+        return dirs.ToArray();
+    }
+
+    private static void SetPortableDataDirectory(ProcessStartInfo info)
+    {
+        // Уважаем явный выбор пользователя; иначе направляем дочерний процесс в
+        // папку DDR5TimingStudio_Data рядом с этим EXE.
+        if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DDR5STUDIO_DATA_DIR")))
+            return;
+        string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        if (String.IsNullOrWhiteSpace(exeDir))
+            return;
+        string portableDir = Path.Combine(exeDir, DataFolderName);
+        if (TryPrepareDirectory(portableDir))
+        {
+            info.EnvironmentVariables["DDR5STUDIO_DATA_DIR"] = portableDir;
+            return;
+        }
+        // Если папка рядом с EXE недоступна для записи (например, Program Files),
+        // сохраняем данные в привычном каталоге пользователя.
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string fallback = !String.IsNullOrWhiteSpace(local)
+            ? Path.Combine(local, AppFolder)
+            : Path.Combine(Path.GetTempPath(), DataFolderName);
+        TryPrepareDirectory(fallback);
+        info.EnvironmentVariables["DDR5STUDIO_DATA_DIR"] = fallback;
+    }
+
+    private static bool TryPrepareDirectory(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string probe = Path.Combine(dir, ".write-test-" + Process.GetCurrentProcess().Id.ToString());
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void ExtractTo(string targetDir)
+    {
+        string tempDir = targetDir + ".new-" + Process.GetCurrentProcess().Id.ToString();
+        try
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+            Directory.CreateDirectory(tempDir);
+
+            using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName))
+            {
+                if (resource == null)
+                    throw new InvalidOperationException("Embedded payload resource is missing.");
+                ExtractZipStream(resource, tempDir);
+            }
+
+            File.WriteAllText(Path.Combine(tempDir, ReadyMarker), PayloadTag + Environment.NewLine);
+
+            if (Directory.Exists(targetDir))
+            {
+                try
+                {
+                    Directory.Delete(targetDir, true);
+                }
+                catch
+                {
+                    // Another running copy may hold files open. If it is already
+                    // usable, prefer it; otherwise the move below reports why.
+                    if (File.Exists(Path.Combine(targetDir, AppFolder, AppExe)) &&
+                        File.Exists(Path.Combine(targetDir, ReadyMarker)))
+                    {
+                        Directory.Delete(tempDir, true);
+                        return;
+                    }
+                    throw;
+                }
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(targetDir));
+            try
+            {
+                Directory.Move(tempDir, targetDir);
+            }
+            catch
+            {
+                // Parallel first launch: another process may have installed the
+                // same payload while we were extracting.
+                if (File.Exists(Path.Combine(targetDir, AppFolder, AppExe)) &&
+                    File.Exists(Path.Combine(targetDir, ReadyMarker)))
+                {
+                    try { Directory.Delete(tempDir, true); } catch { }
+                    return;
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static string JoinArguments(string[] args)
+    {
+        if (args == null || args.Length == 0)
+            return String.Empty;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (i > 0)
+                sb.Append(' ');
+            sb.Append(QuoteArgument(args[i]));
+        }
+        return sb.ToString();
+    }
+
+    private static void ExtractZipStream(Stream resource, string destinationDir)
+    {
+        string root = Path.GetFullPath(destinationDir);
+        string rootWithSeparator = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        using (ZipArchive archive = new ZipArchive(resource, ZipArchiveMode.Read))
+        {
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string relative = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                string destination = Path.GetFullPath(Path.Combine(root, relative));
+                if (!destination.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Invalid path in embedded payload: " + entry.FullName);
+                if (String.IsNullOrEmpty(entry.Name))
+                {
+                    Directory.CreateDirectory(destination);
+                    continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                using (Stream input = entry.Open())
+                using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    input.CopyTo(output);
+                }
+            }
+        }
+    }
+
+    private static string QuoteArgument(string value)
+    {
+        if (value == null)
+            value = String.Empty;
+        if (value.Length > 0 && value.IndexOfAny(new char[] { ' ', '\t', '\n', '\v', '"' }) < 0)
+            return value;
+        StringBuilder sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c == '\\')
+            {
+                backslashes++;
+            }
+            else if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    sb.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+                sb.Append(c);
+            }
+        }
+        if (backslashes > 0)
+            sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
+}
