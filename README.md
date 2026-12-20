@@ -1,4 +1,4 @@
-# DDR5 Timing Studio 2.5
+# DDR5 Timing Studio 2.6
 
 Настольный редактор дампов **DDR5 SPD** для Windows: XMP 3.0, AMD EXPO, перенос и конвертация профилей, локальная база и автоматический пересчёт таймингов при смене частоты.
 
@@ -8,7 +8,7 @@
 
 ![Профиль DDR5-6800 после автоматического пересчёта на 6400 MT/s](docs/screenshots/02_autorecalc.png)
 
-## Что нового в версиях 2.2–2.5
+## Что нового в версиях 2.2–2.6
 
 | Требование | Что реализовано |
 |---|---|
@@ -17,7 +17,7 @@
 | Редактирование названия XMP-профилей | Имя XMP 1–3 редактируется прямо в шапке карточки профиля; добавлена явная кнопка **«Переименовать»**, которая выделяет поле для ввода. До 16 латинских символов, CRC заголовка XMP пересчитывается. EXPO и пользовательские XMP 4/5 по спецификации имени в SPD не хранят — для них поле недоступно. |
 | Примечания в базе профилей | В карточке записи базы появилось многострочное поле **«Заметка к профилю»** и кнопка **«Сохранить»**. Примечания хранятся в SQLite, переживают перезапуск, участвуют в поиске и не записываются в SPD. |
 | Портативное хранение (2.3) | Все данные приложения хранятся в папке **`DDR5TimingStudio_Data` рядом с EXE**: база `library.db`, `backups\`, `themes.json`, `settings.ini`, `samples\` и распакованный `runtime\` одиночного EXE. Если папка рядом с EXE только для чтения, используется `%LOCALAPPDATA%\DDR5TimingStudio`. |
-| Автонумерация версий начиная с 2.2 | Версия вынесена в `VERSION` (сейчас **2.5**). `tools/versioning.py` и `tools/build_release.ps1` автоматически увеличивают **minor** для каждой следующей успешной сборки: **2.5 → 2.5 → 2.6 → 2.7…** до тех пор, пока пользователь вручную не установит версию 3.0. Номер синхронизируется в `__version__`, метаданных EXE и именах файлов сборки. |
+| Автонумерация версий начиная с 2.2 | Версия вынесена в `VERSION` (сейчас **2.6**). `tools/versioning.py` и `tools/build_release.ps1` автоматически увеличивают **minor** для каждой следующей успешной сборки: **2.6 → 2.6 → 2.6 → 2.7…** до тех пор, пока пользователь вручную не установит версию 3.0. Номер синхронизируется в `__version__`, метаданных EXE и именах файлов сборки. |
 
 ### Возможности версии 2.0 (сохранены)
 
@@ -32,8 +32,8 @@
 
 ## Быстрый старт
 
-1. Скачайте **один файл** [`DDR5TimingStudio_2.5.exe`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.5/DDR5TimingStudio_2.5.exe) и запустите его (установка и права администратора не нужны). Приложение открывается в светлой теме «Дневная».
-2. При первом запуске встроенный рантайм распаковывается в папку **`DDR5TimingStudio_Data\runtime\2.5-…` рядом с EXE** (обычно 1–3 секунды). Повторные запуски используют готовый кэш. Если рядом с EXE запись недоступна (например, EXE лежит в Program Files), лаунчер сохраняет данные в `%LOCALAPPDATA%\DDR5TimingStudio`, а рантайм — в `%LOCALAPPDATA%`, `%APPDATA%` или `%TEMP%`.
+1. Скачайте **один файл** [`DDR5TimingStudio_2.6.exe`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.6/DDR5TimingStudio_2.6.exe) и запустите его (установка и права администратора не нужны). Приложение открывается в светлой теме «Дневная».
+2. При первом запуске встроенный рантайм распаковывается в папку **`DDR5TimingStudio_Data\runtime\2.6-…` рядом с EXE** (обычно 1–3 секунды). Повторные запуски используют готовый кэш. Если рядом с EXE запись недоступна (например, EXE лежит в Program Files), лаунчер сохраняет данные в `%LOCALAPPDATA%\DDR5TimingStudio`, а рантайм — в `%LOCALAPPDATA%`, `%APPDATA%` или `%TEMP%`.
 3. Нажмите **«Открыть SPD»** и выберите 1024-байтный дамп DDR5 (`*.spd`, `*.bin`, `*.rom`). Для знакомства используйте **«Открыть пример»** — откроется копия, оригинал не меняется.
 4. Выберите профиль слева, измените частоту или тайминги. Изменения держатся в памяти до нажатия **«Сохранить»** (`Ctrl+S`).
 
@@ -41,7 +41,7 @@
 
 Как именно считаются и пересчитываются CRC (с проверкой на реальном дампе) — в [docs/CHECKSUM_NOTES.md](docs/CHECKSUM_NOTES.md).
 
-Портативный архив [`DDR5TimingStudio_v2.5_portable.zip`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.5/DDR5TimingStudio_v2.5_portable.zip) остаётся как альтернатива для запуска без распаковки рантайма: распакуйте его целиком и запустите `DDR5TimingStudio\DDR5TimingStudio.exe`.
+Портативный архив [`DDR5TimingStudio_v2.6_portable.zip`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.6/DDR5TimingStudio_v2.6_portable.zip) остаётся как альтернатива для запуска без распаковки рантайма: распакуйте его целиком и запустите `DDR5TimingStudio\DDR5TimingStudio.exe`.
 
 ## Возможности
 
@@ -94,7 +94,7 @@
 
 ### Планка SPD через Arduino
 
-В версии 2.4 добавлена, а в 2.5 исправлена страница **«Планка SPD (Arduino)»** — работа с реальным DDR5 SPD5 Hub через Arduino и прошивку из [1a2m3/SPD-Reader-Writer](https://github.com/1a2m3/SPD-Reader-Writer):
+Аппаратная страница **«Планка SPD (Arduino)»** работает с реальным DDR5 SPD5 Hub. **Начиная с 2.6 все кнопки (сканировать шину, прочитать SPD, обновить статус RSWP, включить RSWP блока, запись) выполняются оригинальным ядром `spdrwcore.dll` из [1a2m3/SPD-Reader-Writer](https://github.com/1a2m3/SPD-Reader-Writer) 20231210** через нашу x86-обёртку `SpdRwBridge.exe`. Python-реализация протокола Arduino для интерфейса больше не используется:
 
 - подключение к COM-порту Arduino (115200 бод, DTR/RTS), проверка связи и версия прошивки;
 - сканирование I2C-адресов 0x50–0x57 и определение DDR5 SPD;
@@ -137,13 +137,14 @@
 
 ## Состав поставки
 
-- [DDR5TimingStudio_2.5.exe](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.5/DDR5TimingStudio_2.5.exe) — **основная поставка: один самодостаточный EXE** (~48 МБ) со встроенным сжатым рантаймом и всеми ресурсами (в GitHub Releases; в git-репозиторий бинарники не коммитятся).
-- [DDR5TimingStudio_v2.5_portable.zip](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.5/DDR5TimingStudio_v2.5_portable.zip) — альтернативный портативный комплект (распаковать и запустить `DDR5TimingStudio\DDR5TimingStudio.exe`).
+- [DDR5TimingStudio_2.6.exe](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.6/DDR5TimingStudio_2.6.exe) — **основная поставка: один самодостаточный EXE** (~48 МБ) со встроенным сжатым рантаймом и всеми ресурсами (в GitHub Releases; в git-репозиторий бинарники не коммитятся).
+- [DDR5TimingStudio_v2.6_portable.zip](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.6/DDR5TimingStudio_v2.6_portable.zip) — альтернативный портативный комплект (распаковать и запустить `DDR5TimingStudio\DDR5TimingStudio.exe`).
 - `src\ddr5studio\` — исходный код: `core` (SPD, CRC, пересчёт, SQLite) и `gui` (PySide6).
-- `tests\` — **86 автотестов**: разбор/запись, CRC, сценарии XMP↔EXPO, атомарность, база, примечания, идентификация, Kingbank/AGESA fix, 10 тем и пользовательские темы, автонумерация версий, портативные пути данных, протокол Arduino/SPD, резервное определение DDR5/сканирование и аппаратные GUI-сценарии (на эмуляторе прошивки).
+- `tests\` — **88 автотестов**: разбор/запись, CRC, сценарии XMP↔EXPO, атомарность, база, примечания, идентификация, Kingbank/AGESA fix, 10 тем и пользовательские темы, автонумерация версий, портативные пути данных, обёртка ядра SPD-Reader-Writer, резервное определение DDR5/сканирование и аппаратные GUI-сценарии (на эмуляторе моста).
 - `tools\capture_screenshots.py`, `tools\build.ps1`, `tools\build_onefile.ps1`, `tools\build_release.ps1`, `tools\versioning.py`, `tools\OneFileStub.cs.template`, `DDR5TimingStudio.spec`, `tools\github_release.py` (загрузка исходников и релиза на GitHub).
 - `docs\KINGBANK_AGESA_FIX.md` — разбор проблемы Kingbank с новыми AGESA и описание исправления. `docs\THEMES.md` — список тем и формат пользовательских тем. `docs\HARDWARE_ARDUINO.md` — аппаратное чтение/запись через Arduino, RSWP и лицензионные оговорки.
 - `src\ddr5studio\assets\arduino\` — исходники прошивки Arduino из SPD-Reader-Writer (GPL-3.0) с `LICENSE-GPL-3.0.txt` и `NOTICE.md`; `src\serial\` — pyserial 3.5 (BSD-3-Clause).
+- `src\ddr5studio\assets\spdrw\` — оригинальные `spdrwcore.dll` и `CPUIDAPI.dll` из SPD-Reader-Writer 20231210 (GPL-3.0), x86-мост `SpdRwBridge.exe` и его исходник `tools\upstream\SpdRwBridge.cs`; `tools\build_spdrw_bridge.ps1` пересобирает мост.
 
 ## Проверка и сборка
 
@@ -164,12 +165,12 @@ powershell -ExecutionPolicy Bypass -File tools\build_release.ps1
 powershell -ExecutionPolicy Bypass -File tools\build.ps1 -SkipTests
 
 # только один EXE из готового портативного zip
-powershell -ExecutionPolicy Bypass -File tools\build_onefile.ps1 -Version 2.5
+powershell -ExecutionPolicy Bypass -File tools\build_onefile.ps1 -Version 2.6
 ```
 
 ### Автонумерация версий
 
-Текущая версия хранится в `VERSION` (**2.5**) в формате `major.minor` без patch. `tools/versioning.py` синхронизирует её с `src/ddr5studio/__init__.py` и `tools/version_info.txt`. `tools/build_release.ps1` вызывает `begin-build`: первая сборка использует 2.5 как есть, каждая следующая успешная сборка автоматически получает следующий **minor** — **2.6, 2.7, 2.8, …** — и имена файлов `DDR5TimingStudio_<версия>.exe` / `DDR5TimingStudio_v<версия>_portable.zip` формируются из неё. Автоинкремент не переходит на major 3: версия 3.0 выставляется только вручную (`python tools/versioning.py set 3.0`), когда пользователь разрешит. Ручной инкремент minor: `python tools/versioning.py bump-minor`.
+Текущая версия хранится в `VERSION` (**2.6**) в формате `major.minor` без patch. `tools/versioning.py` синхронизирует её с `src/ddr5studio/__init__.py` и `tools/version_info.txt`. `tools/build_release.ps1` вызывает `begin-build`: первая сборка использует 2.6 как есть, каждая следующая успешная сборка автоматически получает следующий **minor** — **2.7, 2.8, 2.9, …** — и имена файлов `DDR5TimingStudio_<версия>.exe` / `DDR5TimingStudio_v<версия>_portable.zip` формируются из неё. Автоинкремент не переходит на major 3: версия 3.0 выставляется только вручную (`python tools/versioning.py set 3.0`), когда пользователь разрешит. Ручной инкремент minor: `python tools/versioning.py bump-minor`.
 
 Встроенная самопроверка собранного EXE (реальная платформа Windows; после локальной сборки `dist\DDR5TimingStudio\DDR5TimingStudio.exe`):
 
@@ -183,7 +184,7 @@ dist\DDR5TimingStudio\DDR5TimingStudio.exe --data-dir .\selftest_runtime --self-
 
 ### Как устроен одиночный EXE
 
-`DDR5TimingStudio_2.5.exe` — это нативный Windows-лаунчер (.NET Framework 4.x, входит в Windows 10/11) с встроенным сжатым портативным рантаймом. При первом запуске он извлекает содержимое и все пользовательские данные в папку **`DDR5TimingStudio_Data` рядом с EXE** и запускает `DDR5TimingStudio.exe` с теми же аргументами. Поэтому один EXE не требует Python, Qt или установленного .NET SDK; нужен только стандартный .NET Framework 4.x, присутствующий в Windows 10/11. Для принудительного каталога данных можно задать `--data-dir` или переменную `DDR5STUDIO_DATA_DIR`, для каталога распаковки — `DDR5STUDIO_RUNTIME_DIR`.
+`DDR5TimingStudio_2.6.exe` — это нативный Windows-лаунчер (.NET Framework 4.x, входит в Windows 10/11) с встроенным сжатым портативным рантаймом. При первом запуске он извлекает содержимое и все пользовательские данные в папку **`DDR5TimingStudio_Data` рядом с EXE** и запускает `DDR5TimingStudio.exe` с теми же аргументами. Поэтому один EXE не требует Python, Qt или установленного .NET SDK; нужен только стандартный .NET Framework 4.x, присутствующий в Windows 10/11. Для принудительного каталога данных можно задать `--data-dir` или переменную `DDR5STUDIO_DATA_DIR`, для каталога распаковки — `DDR5STUDIO_RUNTIME_DIR`.
 
 ## Технические детали
 
@@ -191,4 +192,4 @@ dist\DDR5TimingStudio\DDR5TimingStudio.exe --data-dir .\selftest_runtime --self-
 - В комплект входит `_internal` (Qt DLL, плагины, ассеты). Переносите папку `DDR5TimingStudio` целиком.
 - Формат `DDR5 SPD`: JEDEC-блок 0..511, XMP-заголовок `0x280`, XMP-профили `0x2C0/0x300/0x340/0x380/0x3C0`, EXPO `0x340..0x3BF`.
 - Контрольные суммы: CRC16/XMODEM, little-endian; JEDEC — байты 510–511 по 0..509; XMP-заголовок — по 62 байтам; XMP-профиль — по 62 байтам; EXPO — по 126 байтам блока.
-| Работа с реальной планкой через Arduino (2.4; исправления в 2.5) | Страница **«Планка SPD (Arduino)»**: подключение к Arduino с прошивкой SPD-Reader-Writer, сканирование I2C, определение DDR5 SPD5 Hub, **чтение SPD в файл** и **запись открытого SPD в планку** с резервной копией, записью только изменённых страниц и проверкой чтением; статус, включение и снятие обратимой защиты **RSWP** по блокам; экспорт встроенных исходников прошивки Arduino. В 2.5: правильный выбор COM-порта Arduino среди нескольких портов, кнопка «Найти Arduino», ожидание загрузки после DTR, резервное определение типа DDR5 и перебор адресов, если ScanBus вернул ноль, журнал в `logs/hardware.log`. Подробно — [docs/HARDWARE_ARDUINO.md](docs/HARDWARE_ARDUINO.md). |
+| Работа с реальной планкой через Arduino (2.4; ядро SPD-Reader-Writer в 2.6) | Страница **«Планка SPD (Arduino)»**: сканирование I2C, определение DDR5 SPD5 Hub, **чтение SPD в файл**, **запись** с резервной копией и проверкой чтением; **RSWP** — статус, включение блока и снятие. В 2.6 все эти операции выполняются **оригинальным ядром SPD-Reader-Writer** (`spdrwcore.dll` + x86-мост `SpdRwBridge.exe`), а не самодельным Python-протоколом; исправлены COM-порт, «Найти Arduino», автосканирование и журнал `logs/hardware.log`. Подробно — [docs/HARDWARE_ARDUINO.md](docs/HARDWARE_ARDUINO.md). |

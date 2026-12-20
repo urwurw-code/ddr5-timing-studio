@@ -76,6 +76,12 @@ def run_self_test(window: MainWindow, report_path: str) -> int:
 
         assert _theme.current_kind() == "light" and _theme.relative_luminance(_theme.BG) > 0.7
         report["theme"] = str(app.property("themeId"))
+        from .core.spdrw import UpstreamBridge, bridge_path
+
+        assert bridge_path().exists()
+        bridge_rc, bridge_out, _tokens = UpstreamBridge()._run(["help"], timeout=30)
+        assert bridge_rc == 0 and any("SpdRwBridge:" in line for line in bridge_out)
+        report["hardwareBridge"] = {"present": True, "upstreamCoreRuns": True}
         window.grab().save(str(report_file.parent / "selftest_profiles_before.png"))
         page = window.profiles_page
         assert page.speed_spin is not None and page.auto_toggle.isChecked()

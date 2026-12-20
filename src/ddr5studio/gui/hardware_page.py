@@ -22,20 +22,12 @@ from PySide6.QtWidgets import (
 
 from ..core.hardware import (
     SPD_SIZE,
-    ArduinoClient,
-    DeviceInfo,
     HardwareError,
-    HardwareSession,
-    HardwareUnavailable,
-    SerialBackend,
     SerialPortInfo,
-    WriteReport,
     export_firmware,
-    firmware_dir,
     list_serial_ports,
-    save_hardware_backup,
-    serial_available,
 )
+from ..core.spdrw import BridgeDevice, BridgeInfo, UpstreamBridge, UpstreamError
 from ..core.spd import SpdFile
 from . import theme
 from .dialogs import ask_confirm
@@ -52,10 +44,11 @@ class HardwarePage(QWidget):
     def __init__(self, host: "MainWindow") -> None:
         super().__init__(host)
         self.host = host
-        self.backend = None
-        self.client: ArduinoClient | None = None
-        self.session: HardwareSession | None = None
-        self.devices: dict[int, DeviceInfo] = {}
+        self.bridge = UpstreamBridge()
+        self.connected_port: str | None = None
+        self.connected_baud = 115200
+        self.connected_info: BridgeInfo | None = None
+        self.devices: dict[int, BridgeDevice] = {}
         self.last_read_path: Path | None = None
         self._build_ui()
         self._populate_ports()
@@ -373,7 +366,7 @@ class HardwarePage(QWidget):
         return int(self.addr_combo.currentData() or 0x50)
 
     def _update_controls(self) -> None:
-        connected = self.client is not None
+        connected = self.connected_port is not None
         self.connect_btn.setEnabled(not connected)
         self.disconnect_btn.setEnabled(connected)
         self.refresh_ports_btn.setEnabled(not connected)
@@ -399,7 +392,20 @@ class HardwarePage(QWidget):
             self.write_source_label.setText(f"Источник: {name} · {len(doc.file.snapshot())} байт · {crc}{extra}")
             if not doc.dirty:
                 self.write_status.setText("")
-        self.write_btn.setEnabled(self.client is not None and doc is not None)
+        self.write_btn.setEnabled(self.connected_port is not None and doc is not None)
+
+    def _reset_connection(self) -> None:
+        self.connected_port = None
+        self.connected_info = None
+        self.fw_label.setVisible(False)
+        self.conn_badge.setText("Не подключён")
+        self.conn_badge.set_fmt("neutral")
+        self.devices.clear()
+        self.device_label.setText("Планка не выбрана. Нажмите «Сканировать шину».")
+        self.rswp_badge.setText("Не проверено")
+        self.rswp_badge.set_fmt("neutral")
+        self.rswp_label.setText("")
+        self._rswp_states = None
 
     # ------------------------------------------------------------------ connection
     def _connect(self) -> None:
@@ -408,135 +414,56 @@ class HardwarePage(QWidget):
             self.host.show_error("Не выбран COM-порт", "Подключите Arduino и выберите COM-порт в списке.")
             return
         baud = self.selected_baud()
-        backend = None
-        client = None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            self._log(f"Открытие порта {port} @ {baud}…")
-            backend = SerialBackend(port, baud)
-            wait_boot = getattr(backend, "wait_boot", None)
-            if callable(wait_boot):
-                # Открытие COM-порта с DTR сбрасывает Arduino; даём загрузчику
-                # время и только потом шлём тест. Иначе первый ответ может
-                # прийти от загрузчика, а не от прошивки.
-                wait_boot()
-                QApplication.processEvents()
-            client = ArduinoClient(backend, timeout=2.5)
-            ok = False
-            last_error: Exception | None = None
-            for _ in range(8):
-                try:
-                    if client.test(timeout=1.0):
-                        ok = True
-                        break
-                except HardwareError as exc:
-                    last_error = exc
-                QApplication.processEvents()
-                import time
-
-                time.sleep(0.2)
-            if not ok:
-                raise HardwareError(
-                    "Arduino не ответил на тест связи. Проверьте COM-порт (кнопка «Найти Arduino»), скорость 115200 и что загружена прошивка SpdReaderWriter.ino "
-                    "для AVR-платы (Uno/Nano/Mega)."
-                    + (f" ({last_error})" if last_error else "")
-                )
-            self._set_client(client, backend, port, baud)
-            self.host._settings.setValue("hardwarePort", port)
+            self._log(f"Подключение через SPD-Reader-Writer: {port} @ {baud}…")
+            info = self.bridge.info(port, baud)
+            self.connected_port = info.port or port
+            self.connected_baud = baud
+            self.connected_info = info
+            self.host._settings.setValue("hardwarePort", self.connected_port)
             self.host._settings.setValue("hardwareBaud", baud)
-            ver: int | None = None
-            report: int | None = None
-            try:
-                ver = client.version()
-            except HardwareError as exc:
-                self._log(f"Не удалось прочитать версию прошивки: {exc}")
-            try:
-                report = client.rswp_report()
-            except HardwareError as exc:
-                self._log(f"Не удалось прочитать возможности RSWP: {exc}")
-            if ver is not None and report is not None:
-                self.fw_label.setText(
-                    f"Прошивка Arduino: {ver}  ·  возможности RSWP: DDR5 offline {'да' if report & (1 << 5) else 'нет'}, "
-                    f"VHV/DDR4 {'да' if report & (1 << 4) else 'нет'}"
-                )
-                self.fw_label.setVisible(True)
-            elif ver is not None:
-                self.fw_label.setText(f"Прошивка Arduino: {ver}. Возможности RSWP не определены.")
-                self.fw_label.setVisible(True)
-            self._log(f"Подключено: {port} @ {baud}, Arduino ответил на тест связи.")
-            self.conn_label.setText(f"Подключено: {port} @ {baud}. Нажмите «Сканировать шину», чтобы найти планку SPD.")
+            support = info.rswp_support
+            self.fw_label.setText(
+                f"Прошивка Arduino: {info.version}  ·  RSWP: DDR5 offline {'да' if support & (1 << 5) else 'нет'}, "
+                f"VHV/DDR4 {'да' if support & (1 << 4) else 'нет'}"
+            )
+            self.fw_label.setVisible(True)
+            self._log(f"Подключено (SPD-Reader-Writer Core): {self.connected_port} @ {baud}, прошивка {info.version}, RSWP support={support}.")
+            self.conn_label.setText(f"Подключено: {self.connected_port} @ {baud}. Выполняется сканирование шины…")
             self.host.toast("Arduino подключён", "success")
+            self._update_controls()
             self._scan()
         except Exception as exc:
             self._log(f"Ошибка подключения: {exc}")
-            if client is not None:
-                try:
-                    client.close()
-                except Exception:
-                    pass
-            elif backend is not None:
-                try:
-                    backend.close()
-                except Exception:
-                    pass
-            self._set_client(None)
+            self._reset_connection()
             self.host.show_error("Не удалось подключить Arduino", str(exc))
         finally:
             QApplication.restoreOverrideCursor()
             self._update_controls()
 
     def _find_arduino(self) -> None:
-        """Перебрать COM-порты и подключиться к первому ответившему Arduino."""
-        try:
-            ports = list_serial_ports()
-        except Exception as exc:
-            self.host.show_error("Не удалось получить список COM-портов", str(exc))
-            return
-        if not ports:
-            self.host.show_error("COM-порты не найдены", "Подключите Arduino, установите драйвер USB-UART и нажмите «Обновить».")
-            return
-        markers = ("arduino", "ch340", "ch341", "usb-serial", "usb serial", "ftdi", "cp210", "silicon labs", "wch", "usb2.0-serial", "acm")
-        ordered = sorted(ports, key=lambda p: 0 if any(m in (p.description + " " + p.hwid).lower() for m in markers) else 1)
-        found: str | None = None
-        baud = self.selected_baud()
+        """Поиск Arduino официальной функцией Arduino.Find из SPD-Reader-Writer."""
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            for p in ordered:
-                backend = None
-                client = None
-                try:
-                    self._log(f"Поиск Arduino на {p.device}…")
-                    backend = SerialBackend(p.device, baud)
-                    wait_boot = getattr(backend, "wait_boot", None)
-                    if callable(wait_boot):
-                        wait_boot(0.9)
-                        QApplication.processEvents()
-                    client = ArduinoClient(backend, timeout=0.8)
-                    if client.test(timeout=1.0):
-                        found = str(p.device)
-                        self._log(f"Arduino найден на {found}.")
-                        break
-                except Exception as exc:
-                    self._log(f"  {p.device}: нет ответа ({exc})")
-                finally:
-                    if client is not None:
-                        try:
-                            client.close()
-                        except Exception:
-                            pass
-                    elif backend is not None:
-                        try:
-                            backend.close()
-                        except Exception:
-                            pass
-        finally:
+            self._log("Поиск Arduino через SPD-Reader-Writer (Arduino.Find)…")
+            ports = self.bridge.find_arduino()
+        except Exception as exc:
             QApplication.restoreOverrideCursor()
-        if found is None:
+            self._log(f"Ошибка поиска Arduino: {exc}")
+            self.host.show_error("Не удалось выполнить поиск Arduino", str(exc))
+            return
+        QApplication.restoreOverrideCursor()
+        if not ports:
+            self._log("SPD-Reader-Writer не нашёл ни одного Arduino.")
             self.host.show_error(
                 "Arduino не найден",
-                "Ни один COM-порт не ответил на тест прошивки. Проверьте USB-кабель/драйвер, скорость 115200 и что прошит SpdReaderWriter.ino.",
+                "Официальная функция SPD-Reader-Writer не нашла Arduino ни на одном COM-порте. "
+                "Проверьте USB-кабель/драйвер, скорость 115200 и что прошит SpdReaderWriter.ino (AVR-плата).",
             )
             return
+        found = ports[0]
+        self._log("Arduino найден через SPD-Reader-Writer: " + ", ".join(ports))
         idx = self.port_combo.findData(found)
         if idx >= 0:
             self.port_combo.setCurrentIndex(idx)
@@ -545,71 +472,55 @@ class HardwarePage(QWidget):
         self.host.toast(f"Arduino найден: {found}", "success")
         self._connect()
 
-    def _set_client(self, client: ArduinoClient | None, backend=None, port: str = "", baud: int = 115200) -> None:
-        self.client = client
-        self.backend = backend
-        self.session = HardwareSession(client) if client is not None else None
-        if client is None:
-            self.fw_label.setVisible(False)
-            self.conn_label.setText("Устройство отключено. Подключите Arduino, чтобы работать с планкой.")
-            self.conn_badge.setText("Не подключён")
-            self.conn_badge.set_fmt("neutral")
-            self.devices.clear()
-            self.device_label.setText("Планка не выбрана. Нажмите «Сканировать шину».")
-            self.rswp_badge.setText("Не проверено")
-            self.rswp_badge.set_fmt("neutral")
-            self.rswp_label.setText("")
-
     def _disconnect(self) -> None:
-        if self.client is not None:
-            try:
-                self.client.close()
-            except Exception:
-                pass
-            self._log("Отключено.")
-        self._set_client(None)
+        if self.connected_port is not None:
+            self._log(f"Отключено: {self.connected_port}.")
+        self._reset_connection()
+        self.conn_label.setText("Устройство отключено. Подключите Arduino, чтобы работать с планкой.")
         self._update_controls()
 
     def close_device(self) -> None:
-        if self.client is not None:
-            try:
-                self.client.close()
-            except Exception:
-                pass
-            self.client = None
-            self.session = None
+        # Операции выполняются отдельными вызовами SPD-Reader-Writer и не держат
+        # COM-порт открытым между действиями.
+        self.connected_port = None
+        self.connected_info = None
 
     # ------------------------------------------------------------------ scan / identify
     def _scan(self) -> None:
-        if self.session is None:
+        port = self.connected_port
+        if not port:
             return
         try:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            addresses = self.session.scan()
+            self._log(f"SPD-Reader-Writer: сканирование шины {port}…")
+            addresses = self.bridge.scan(port, self.connected_baud)
             self.devices.clear()
             for a in addresses:
-                info = self.session.identify(a)
-                if info.probed:
-                    self.devices[a] = info
-            # заполняем список адресов только найденными, чтобы не выбрать пустой
-            current_index = self.addr_combo.currentIndex()
+                try:
+                    info = self.bridge.identify(port, a, self.connected_baud)
+                except Exception as exc:
+                    self._log(f"  адрес 0x{a:02X}: не удалось определить тип ({exc})")
+                    info = BridgeDevice(a, "UNKNOWN", 0, False, False, probed=False)
+                self.devices[a] = info
             self.addr_combo.blockSignals(True)
             self.addr_combo.clear()
             for a in addresses:
                 info = self.devices.get(a)
                 suffix = ""
-                if info:
+                if info and info.probed:
                     if info.is_ddr5:
                         suffix = " · DDR5"
                     elif info.is_ddr4:
                         suffix = " · DDR4"
-                    elif info.probed:
+                    else:
                         suffix = " · EEPROM"
                 self.addr_combo.addItem(f"0x{a:02X} ({a}){suffix}", a)
             self.addr_combo.blockSignals(False)
             if not addresses:
                 self.addr_combo.addItem("0x50 (80)", 0x50)
-                self.device_label.setText("На шине I2C не найдено устройств 0x50–0x57. Проверьте подключение и питание планки.")
+                self.device_label.setText(
+                    "SPD-Reader-Writer не нашёл устройств 0x50–0x57. Проверьте подключение SDA/SCL/GND и питание планки."
+                )
                 self._log("Сканирование: устройств не найдено.")
             else:
                 self.addr_combo.setCurrentIndex(0)
@@ -627,64 +538,70 @@ class HardwarePage(QWidget):
         info = self.devices.get(a)
         if info is not None:
             self._show_device_info(info)
-        elif self.session is not None and self.client is not None:
-            # после ручного выбора адреса — попробуем определить
+        elif self.connected_port is not None:
             try:
-                info = self.session.identify(a)
-                if info.probed:
-                    self.devices[a] = info
+                info = self.bridge.identify(self.connected_port, a, self.connected_baud)
+                self.devices[a] = info
                 self._show_device_info(info)
-            except HardwareError:
+            except Exception:
                 pass
         self._update_controls()
 
-    def _show_device_info(self, info: DeviceInfo) -> None:
+    def _show_device_info(self, info: BridgeDevice) -> None:
         if not info.probed:
             self.device_label.setText(f"По адресу 0x{info.address:02X} устройство не отвечает.")
         elif info.is_ddr5:
-            self.device_label.setText(f"0x{info.address:02X}: DDR5 SPD5 Hub, {info.size or SPD_SIZE} байт · чтение/запись доступны.")
+            self.device_label.setText(f"0x{info.address:02X}: DDR5 SPD5 Hub, {info.size or SPD_SIZE} байт · чтение/запись через SPD-Reader-Writer доступны.")
             self.read_info.setText("DDR5 SPD будет сохранён в папку readings и открыт в редакторе.")
         elif info.is_ddr4:
             self.device_label.setText(f"0x{info.address:02X}: DDR4 SPD, {info.size} байт. Редактор работает только с DDR5; чтение DDR4 не выполняется.")
         else:
-            self.device_label.setText(f"0x{info.address:02X}: устройство отвечает, но тип SPD не DDR5/DDR4 (возможно PMIC).")
+            self.device_label.setText(f"0x{info.address:02X}: тип SPD не DDR5/DDR4 (RAMTYPE={info.ram_type}).")
 
     def _identify_selected(self) -> None:
-        if self.session is None:
+        port = self.connected_port
+        if not port:
             return
         try:
-            info = self.session.identify(self.address())
-            if info.probed:
-                self.devices[info.address] = info
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            info = self.bridge.identify(port, self.address(), self.connected_baud)
+            self.devices[info.address] = info
             self._show_device_info(info)
-            self._log(f"Определение 0x{info.address:02X}: DDR5={info.is_ddr5}, DDR4={info.is_ddr4}, размер={info.size}")
+            self._log(f"SPD-Reader-Writer: 0x{info.address:02X} = {info.ram_type}, размер {info.size} байт.")
         except Exception as exc:
+            self._log(f"Ошибка определения планки: {exc}")
             self.host.show_error("Ошибка определения планки", str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
         self._update_controls()
 
     # ------------------------------------------------------------------ read / write
     def _read_to_file(self) -> None:
-        if self.session is None:
+        port = self.connected_port
+        if not port:
             return
         a = self.address()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            info = self.session.identify(a)
+            info = self.bridge.identify(port, a, self.connected_baud)
             if not info.is_ddr5:
-                raise HardwareError(
-                    "По выбранному адресу не обнаружен DDR5 SPD. Этот редактор поддерживает только DDR5 (1024 байта)."
-                )
-            self._log(f"Чтение DDR5 SPD с 0x{a:02X}…")
-            data = self.session.read_spd(a, SPD_SIZE)
-            # Проверить, что это действительно валидный DDR5 SPD
-            SpdFile(data)
+                raise UpstreamError("По выбранному адресу не обнаружен DDR5 SPD. Этот редактор поддерживает только DDR5 (1024 байта).")
+            self._log(f"SPD-Reader-Writer: чтение DDR5 SPD с 0x{a:02X}…")
             folder = Path(self.host.data_dir) / "readings"
             folder.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             path = folder / f"spd_0x{a:02X}_{stamp}.spd"
-            path.write_bytes(data)
+            data = self.bridge.read(port, a, path, self.connected_baud)
+            try:
+                SpdFile(data)
+            except Exception as exc:
+                try:
+                    path.unlink()
+                except Exception:
+                    pass
+                raise UpstreamError(f"Получен невалидный DDR5 SPD ({exc}).") from exc
             self.last_read_path = path
-            self._log(f"Прочитано {len(data)} байт → {path}")
+            self._log(f"Прочитано {len(data)} байт через SPD-Reader-Writer → {path}")
             self.host.open_paths([str(path)])
             self.host.toast(f"SPD прочитан с планки: {path.name}", "success")
         except Exception as exc:
@@ -694,27 +611,35 @@ class HardwarePage(QWidget):
             QApplication.restoreOverrideCursor()
 
     def _write_current(self) -> None:
-        if self.session is None or self.client is None:
-            return
+        port = self.connected_port
         doc = self.host.current_doc
-        if doc is None:
+        if not port or doc is None:
             return
         a = self.address()
+        tmp_source: Path | None = None
         try:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             desired = bytes(doc.file.snapshot())
-            info = self.session.identify(a)
+            info = self.bridge.identify(port, a, self.connected_baud)
             if not info.is_ddr5:
-                raise HardwareError("По выбранному адресу не обнаружен DDR5 SPD.")
-            self._log(f"Чтение текущего содержимого 0x{a:02X} для резервной копии…")
-            current = self.session.read_spd(a, SPD_SIZE)
+                raise UpstreamError("По выбранному адресу не обнаружен DDR5 SPD.")
+            backup_dir = Path(self.host.backup_dir) / "hardware"
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            backup = backup_dir / f"spd_0x{a:02X}_{stamp}.spd.bak"
+            self._log(f"SPD-Reader-Writer: чтение текущего содержимого 0x{a:02X} для резервной копии…")
+            current = self.bridge.read(port, a, backup, self.connected_baud)
             changed = sum(1 for x, y in zip(current, desired) if x != y)
             pages = sum(1 for off in range(0, SPD_SIZE, 16) if current[off:off+16] != desired[off:off+16])
             if changed == 0:
+                try:
+                    backup.unlink()
+                except Exception:
+                    pass
                 self._log("Содержимое планки уже совпадает с открытым файлом — запись не требуется.")
                 self.host.toast("SPD на планке уже совпадает с файлом", "info")
                 self.write_status.setText("Совпадает — запись не требуется.")
                 return
-            backup = save_hardware_backup(Path(self.host.backup_dir) / "hardware", a, current)
             self._log(f"Резервная копия перед записью: {backup}")
             dirty = " В файле есть несохранённые изменения — будут записаны именно они." if doc.dirty else ""
             crc = "" if doc.file.base_crc_ok else " Внимание: CRC JEDEC в файле неверен!"
@@ -725,7 +650,7 @@ class HardwarePage(QWidget):
                 detail=(
                     f"Изменится {changed} байт в {pages} страницах по 16 байт из 1024.{dirty}{crc}\n"
                     f"Резервная копия текущего содержимого: {backup}\n\n"
-                    "Во время записи не отключайте Arduino и питание планки. Прерванная запись может повредить SPD."
+                    "Запись выполняется ядром SPD-Reader-Writer. Во время записи не отключайте Arduino и питание планки."
                 ),
                 confirm_text="Записать в планку",
                 danger=True,
@@ -733,12 +658,16 @@ class HardwarePage(QWidget):
             if not ok:
                 self._log("Запись отменена пользователем. Резервная копия сохранена.")
                 return
+            readings = Path(self.host.data_dir) / "readings"
+            readings.mkdir(parents=True, exist_ok=True)
+            tmp_source = readings / f"_pending_write_{stamp}.spd"
+            tmp_source.write_bytes(desired)
             self.write_status.setText("Запись…")
-            self._log(f"Запись {pages} страниц…")
-            report: WriteReport = self.session.write_spd(a, desired, current=current)
+            self._log(f"SPD-Reader-Writer: запись {pages} страниц…")
+            report = self.bridge.write(port, a, tmp_source, self.connected_baud)
             if report.verified:
                 self.write_status.setText(f"Записано {report.bytes_written} байт в {report.pages_written} страницах · проверка чтением OK")
-                self._log(f"Запись успешна: {report.changed_bytes} байт изменено, {report.pages_written} страниц; проверка чтением пройдена. Резервная копия: {backup}")
+                self._log(f"Запись успешна (SPD-Reader-Writer): {report.changed_bytes} байт изменено, {report.pages_written} страниц; проверка чтением пройдена. Резервная копия: {backup}")
                 self.host.toast("SPD записан в планку и проверен", "success")
             else:
                 self.write_status.setText("Запись выполнена, но проверка чтением не совпала!")
@@ -753,25 +682,36 @@ class HardwarePage(QWidget):
             self.host.show_error("Не удалось записать SPD", str(exc))
             self.write_status.setText("Ошибка записи — см. журнал.")
         finally:
+            if tmp_source is not None:
+                try:
+                    tmp_source.unlink()
+                except Exception:
+                    pass
+            QApplication.restoreOverrideCursor()
             self._update_controls()
 
     # ------------------------------------------------------------------ RSWP
     def _refresh_rswp(self) -> None:
-        if self.client is None:
+        port = self.connected_port
+        if not port:
             return
         a = self.address()
         try:
-            states = self.session.rswp_status(a) if self.session else []
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            status = self.bridge.rswp_status(port, a, self.connected_baud)
+            states = status.blocks
             protected = [i for i, v in enumerate(states) if v]
             self._rswp_states = states
             self.rswp_badge.setText(f"Защищено блоков: {len(protected)}/16")
             self.rswp_badge.set_fmt("warning" if protected else "success")
             self.rswp_label.setText("Карта блоков 0–15: " + " ".join("■" if v else "□" for v in states))
             self._show_rswp_block_state()
-            self._log(f"RSWP 0x{a:02X}: защищены блоки {protected if protected else 'нет'}")
+            self._log(f"RSWP (SPD-Reader-Writer) 0x{a:02X}: защищены блоки {protected if protected else 'нет'}; support={status.support}.")
         except Exception as exc:
             self._log(f"Ошибка чтения RSWP: {exc}")
             self.host.show_error("Не удалось прочитать статус RSWP", str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _show_rswp_block_state(self) -> None:
         states = getattr(self, "_rswp_states", None)
@@ -785,7 +725,8 @@ class HardwarePage(QWidget):
             )
 
     def _set_rswp(self) -> None:
-        if self.client is None:
+        port = self.connected_port
+        if not port:
             return
         a = self.address()
         b = int(self.rswp_block.value())
@@ -798,17 +739,22 @@ class HardwarePage(QWidget):
         ):
             return
         try:
-            ok = self.client.rswp_set(a, b)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            ok = self.bridge.rswp_set(port, a, b, self.connected_baud)
             self._log(f"RSWP set 0x{a:02X} блок {b}: {'OK' if ok else 'не удалось'}")
             if not ok:
-                raise HardwareError("Прошивка не подтвердила установку RSWP. Возможно, SPD5 Hub не в offline-режиме или блок уже защищён.")
+                raise UpstreamError("SPD-Reader-Writer не подтвердил установку RSWP. Возможно, SPD5 Hub не в offline-режиме или нужна аппаратная схема HV/SA1.")
             self._refresh_rswp()
             self.host.toast(f"RSWP блока {b} включена", "success")
         except Exception as exc:
+            self._log(f"Ошибка RSWP set: {exc}")
             self.host.show_error("Не удалось включить RSWP", str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _clear_rswp(self) -> None:
-        if self.client is None:
+        port = self.connected_port
+        if not port:
             return
         a = self.address()
         if not ask_confirm(
@@ -820,14 +766,18 @@ class HardwarePage(QWidget):
         ):
             return
         try:
-            ok = self.client.rswp_clear(a)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            ok = self.bridge.rswp_clear(port, a, self.connected_baud)
             self._log(f"RSWP clear 0x{a:02X}: {'OK' if ok else 'не удалось'}")
             if not ok:
-                raise HardwareError("Прошивка не подтвердила снятие RSWP (возможно, SPD5 Hub не в offline-режиме).")
+                raise UpstreamError("SPD-Reader-Writer не подтвердил снятие RSWP (возможно, SPD5 Hub не в offline-режиме).")
             self._refresh_rswp()
             self.host.toast("Защита RSWP снята", "success")
         except Exception as exc:
+            self._log(f"Ошибка RSWP clear: {exc}")
             self.host.show_error("Не удалось снять RSWP", str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
 
     # ------------------------------------------------------------------ firmware
     def _save_firmware(self) -> None:
@@ -837,7 +787,7 @@ class HardwarePage(QWidget):
         try:
             copied = export_firmware(dest)
             if not copied:
-                raise HardwareError("Встроенные исходники прошивки не найдены в установке программы.")
+                raise UpstreamError("Встроенные исходники прошивки не найдены в установке программы.")
             self._log(f"Исходники прошивки сохранены: {Path(dest) / 'SpdReaderWriter'} ({len(copied)} файлов)")
             self.host.toast(f"Прошивка Arduino сохранена в {Path(dest) / 'SpdReaderWriter'}", "success")
         except Exception as exc:
