@@ -1,4 +1,4 @@
-# Темы оформления DDR5 Timing Studio 2.4
+# Темы оформления DDR5 Timing Studio 2.5
 
 ## Встроенные темы
 

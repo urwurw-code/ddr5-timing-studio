@@ -176,6 +176,14 @@ class SerialBackend:
         except Exception:
             pass
 
+    def wait_boot(self, seconds: float = 1.3) -> None:
+        """Arduino перезагружается от DTR при открытии порта; ждём загрузчик и чистим вход."""
+        time.sleep(max(0.0, float(seconds)))
+        try:
+            self._serial.reset_input_buffer()
+        except Exception:
+            pass
+
     def close(self) -> None:
         try:
             if self._serial is not None and self._serial.is_open:
@@ -238,7 +246,12 @@ class ArduinoClient:
     def scan(self) -> list[int]:
         body = self._execute([CMD_SCAN_BUS])
         mask = body[0] if body else 0
-        return [0x50 + i for i in range(8) if mask & (1 << i)]
+        found = [0x50 + i for i in range(8) if mask & (1 << i)]
+        if not found:
+            # Некоторые связки/старые прошивки возвращают пустой bitmask,
+            # хотя устройство отвечает. Поэтому дополнительно пробуем адреса.
+            found = [a for a in range(0x50, 0x58) if self.probe(a)]
+        return found
 
     def probe(self, address: int) -> bool:
         return self._flag(self._execute([CMD_PROBE_ADDRESS, int(address) & 0xFF]))
@@ -310,7 +323,22 @@ class HardwareSession:
             return DeviceInfo(address, False, False, 0, probed=False)
         is_ddr5 = self.client.detect_ddr5(address)
         is_ddr4 = False if is_ddr5 else self.client.detect_ddr4(address)
+        if not (is_ddr5 or is_ddr4):
+            # Как в SPD-Reader-Writer: если аппаратное определение DDR5 не
+            # сработало, проверяем байт типа SPD (offset 0x02).
+            try:
+                code = self.client.read(address, 2, 1)[0]
+                if code == 0x12:
+                    is_ddr5 = True
+                elif 0x0C <= code <= 0x11:
+                    is_ddr4 = True
+            except HardwareError:
+                pass
         size = self.client.size(address) if (is_ddr5 or is_ddr4) else 0
+        if is_ddr5 and not size:
+            size = SPD_SIZE
+        elif is_ddr4 and not size:
+            size = 512
         return DeviceInfo(address, is_ddr5, is_ddr4, size, probed=True)
 
     def read_spd(self, address: int, size: int = SPD_SIZE, progress: ProgressCallback | None = None) -> bytes:

@@ -75,6 +75,72 @@ def test_hardware_page_nav_connect_scan_read_and_rswp(window, qapp, tmp_path, mo
     assert not page.scan_btn.isEnabled() and not page.read_btn.isEnabled()
 
 
+def test_port_refresh_prefers_arduino_and_keeps_manual_input(window, qapp, tmp_path, monkeypatch):
+    window._on_nav("hardware")
+    page = window.hardware_page
+    ports = [
+        SerialPortInfo("COM1", "Communications Port (COM1)", "ACPI\\PNP0501"),
+        SerialPortInfo("COM7", "USB-SERIAL CH340 (COM7)", "USB VID:PID=1A86:7523"),
+    ]
+    monkeypatch.setattr(hw_gui, "list_serial_ports", lambda: ports)
+    page._populate_ports()
+    # Раньше выбирался первый COM вообще (COM1); теперь — USB-UART Arduino.
+    assert page.selected_port() == "COM7"
+    assert "CH340" in page.port_combo.currentText()
+    # Ручной ввод порта в редактируемом поле имеет приоритет над данными старого item
+    page.port_combo.setEditText("COM12")
+    assert page.selected_port() == "COM12"
+    # После обновления списка выбранный вручную порт не подменяется старым item
+    ports[:] = [SerialPortInfo("COM3", "Arduino Uno (COM3)", "USB VID:PID=2341:0043")]
+    page._populate_ports()
+    assert page.selected_port() == "COM3"
+    assert page.find_arduino_btn.isEnabled()
+
+
+def test_find_arduino_skips_dead_port_and_connect_autoscans(window, qapp, tmp_path, monkeypatch):
+    from ddr5studio.core.hardware import HardwareError
+
+    window._on_nav("hardware")
+    page = window.hardware_page
+    fake = FakeArduinoBackend()
+
+    class DeadBackend:
+        def write(self, data):
+            raise HardwareError("порт занят")
+
+        def read_exact(self, count, timeout):
+            raise HardwareError("таймаут")
+
+        def reset_input_buffer(self):
+            pass
+
+        def reset_output_buffer(self):
+            pass
+
+        def close(self):
+            pass
+
+    ports = [
+        SerialPortInfo("COM1", "Arduino Uno (COM1)", "USB"),
+        SerialPortInfo("COM5", "USB-SERIAL CH340 (COM5)", "USB"),
+    ]
+    monkeypatch.setattr(hw_gui, "list_serial_ports", lambda: ports)
+    monkeypatch.setattr(hw_gui, "SerialBackend", lambda port, baudrate=115200: DeadBackend() if port == "COM1" else fake)
+    page._populate_ports()
+    page._find_arduino()
+    qapp.processEvents()
+    assert page.selected_port() == "COM5"
+    assert page.client is not None and page.client.backend is fake
+    log = page.log_view.toPlainText()
+    assert "Поиск Arduino на COM1" in log and "Arduino найден на COM5" in log
+    # После подключения автоматически выполняется сканирование шины
+    assert page.address() == 0x50 and 0x50 in page.devices
+    assert page.devices[0x50].is_ddr5 and page.read_btn.isEnabled()
+    # Диагностический журнал сохраняется на диск рядом с данными
+    assert (window.data_dir / "logs" / "hardware.log").exists()
+    assert "Arduino найден на COM5" in (window.data_dir / "logs" / "hardware.log").read_text(encoding="utf-8")
+
+
 def test_hardware_write_confirmation_backup_cancel_and_apply(window, qapp, tmp_path, monkeypatch):
     window.open_demo()
     qapp.processEvents()

@@ -1,6 +1,6 @@
 {
   "app": "DDR5 Timing Studio",
-  "version": "2.4",
+  "version": "2.5",
   "passed": true,
   "opened": "E:\\ddr5 Stdio - DSH\\.portable_onefile_check\\DDR5TimingStudio_Data\\samples\\demo_ddr5_6800.spd",
   "profiles": [
@@ -48,7 +48,7 @@
     "expo": 1
   },
   "save": {
-    "backup": "E:\\ddr5 Stdio - DSH\\.portable_onefile_check\\DDR5TimingStudio_Data\\backups\\demo_ddr5_6800.20261220-040013-378258.spd.bak",
+    "backup": "E:\\ddr5 Stdio - DSH\\.portable_onefile_check\\DDR5TimingStudio_Data\\backups\\demo_ddr5_6800.20261220-093812-157590.spd.bak",
     "crc_valid": true
   }
 }

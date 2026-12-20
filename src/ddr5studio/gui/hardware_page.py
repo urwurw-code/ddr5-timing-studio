@@ -111,6 +111,10 @@ class HardwarePage(QWidget):
         self.refresh_ports_btn = make_button("Обновить", "refresh", "ghost", icon_size=14)
         self.refresh_ports_btn.clicked.connect(self._populate_ports)
         row.addWidget(self.refresh_ports_btn)
+        self.find_arduino_btn = make_button("Найти Arduino", "search", "ghost", icon_size=14)
+        self.find_arduino_btn.setToolTip("Перебрать COM-порты и найти плату, отвечающую на тест прошивки SpdReaderWriter.")
+        self.find_arduino_btn.clicked.connect(self._find_arduino)
+        row.addWidget(self.find_arduino_btn)
         row.addSpacing(8)
         row.addWidget(label("Скорость", "FieldCaption"))
         self.baud_combo = QComboBox()
@@ -284,9 +288,17 @@ class HardwarePage(QWidget):
     def _log(self, text: str) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")
         self.log_view.appendPlainText(f"[{stamp}] {text}")
+        try:
+            log_dir = Path(self.host.data_dir) / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            with (log_dir / "hardware.log").open("a", encoding="utf-8") as fh:
+                fh.write(f"{datetime.now().isoformat(timespec='seconds')} {text}\n")
+        except Exception:
+            pass
 
     def _populate_ports(self) -> None:
-        current = self.port_combo.currentText().strip()
+        current_device = self.selected_port()
+        current_text = self.port_combo.currentText().strip()
         self.port_combo.clear()
         try:
             ports = list_serial_ports()
@@ -294,37 +306,60 @@ class HardwarePage(QWidget):
             self.port_combo.addItem("")
             self.conn_label.setText(str(exc))
             return
+        self.port_combo.blockSignals(True)
         for p in ports:
             text = p.device + (f" — {p.description}" if p.description else "")
             self.port_combo.addItem(text, p.device)
+        saved = str(self.host._settings.value("hardwarePort", "") or "")
+        markers = ("arduino", "ch340", "ch341", "usb-serial", "usb serial", "ftdi", "cp210", "silicon labs", "wch", "usb2.0-serial", "acm")
+        def is_arduino_like(p: SerialPortInfo) -> bool:
+            hay = (p.description + " " + p.hwid + " " + p.device).lower()
+            return any(m in hay for m in markers)
+        arduino_indices = [i for i, p in enumerate(ports) if is_arduino_like(p)]
+        # Приоритет: ранее выбранный/сохранённый USB-UART с признаками Arduino →
+        # любой USB-UART Arduino → ранее выбранный/сохранённый порт → первый COM.
+        # Раньше выбирался первый COM вообще, из-за чего на ПК с COM1 и Arduino
+        # на COM3 подключение не работало.
+        idx = -1
+        for candidate in (current_device, saved):
+            pos = self.port_combo.findData(candidate) if candidate else -1
+            if pos >= 0 and pos in arduino_indices:
+                idx = pos
+                break
+        if idx < 0 and arduino_indices:
+            idx = arduino_indices[0]
+        if idx < 0:
+            for candidate in (current_device, saved):
+                pos = self.port_combo.findData(candidate) if candidate else -1
+                if pos >= 0:
+                    idx = pos
+                    break
+        if idx < 0 and ports:
+            idx = 0
         if not ports:
-            self.port_combo.setEditText(current)
+            self.port_combo.setEditText(current_text)
             self.conn_label.setText(
                 "COM-порты не найдены. Подключите Arduino, установите драйвер USB-UART и нажмите «Обновить». "
                 "Можно ввести порт вручную."
             )
-        elif current:
-            # восстановить ранее выбранное значение
-            if self.port_combo.findData(current) < 0:
-                self.port_combo.setEditText(current)
         else:
-            saved = str(self.host._settings.value("hardwarePort", "") or "")
-            if saved:
-                idx = self.port_combo.findData(saved)
-                if idx >= 0:
-                    self.port_combo.setCurrentIndex(idx)
-            else:
-                for p in ports:
-                    if "arduino" in (p.description + " " + p.hwid).lower() or p.device.upper().startswith("COM"):
-                        self.port_combo.setCurrentIndex(self.port_combo.findData(p.device))
-                        break
+            self.port_combo.setCurrentIndex(idx)
+            if not current_text:
+                self.conn_label.setText(
+                    f"Найдено COM-портов: {len(ports)}. Выбран {ports[idx].device}"
+                    + (f" — {ports[idx].description}" if ports[idx].description else "")
+                    + ". Нажмите «Подключить»."
+                )
+        self.port_combo.blockSignals(False)
         self._update_controls()
 
     def selected_port(self) -> str:
-        data = self.port_combo.currentData()
-        if data:
-            return str(data)
         text = self.port_combo.currentText().strip()
+        idx = self.port_combo.currentIndex()
+        data = self.port_combo.currentData()
+        if data and idx >= 0 and text == self.port_combo.itemText(idx):
+            return str(data)
+        # Пользователь мог ввести COM-порт вручную в редактируемом поле.
         return text.split(" — ", 1)[0].strip()
 
     def selected_baud(self) -> int:
@@ -342,6 +377,7 @@ class HardwarePage(QWidget):
         self.connect_btn.setEnabled(not connected)
         self.disconnect_btn.setEnabled(connected)
         self.refresh_ports_btn.setEnabled(not connected)
+        self.find_arduino_btn.setEnabled(not connected)
         self.port_combo.setEnabled(not connected)
         self.baud_combo.setEnabled(not connected)
         for b in (self.scan_btn, self.identify_btn, self.read_btn, self.rswp_refresh_btn, self.rswp_set_btn, self.rswp_clear_btn):
@@ -372,15 +408,25 @@ class HardwarePage(QWidget):
             self.host.show_error("Не выбран COM-порт", "Подключите Arduino и выберите COM-порт в списке.")
             return
         baud = self.selected_baud()
+        backend = None
+        client = None
         try:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            self._log(f"Открытие порта {port} @ {baud}…")
             backend = SerialBackend(port, baud)
+            wait_boot = getattr(backend, "wait_boot", None)
+            if callable(wait_boot):
+                # Открытие COM-порта с DTR сбрасывает Arduino; даём загрузчику
+                # время и только потом шлём тест. Иначе первый ответ может
+                # прийти от загрузчика, а не от прошивки.
+                wait_boot()
+                QApplication.processEvents()
             client = ArduinoClient(backend, timeout=2.5)
             ok = False
             last_error: Exception | None = None
-            for _ in range(6):
+            for _ in range(8):
                 try:
-                    if client.test(timeout=0.8):
+                    if client.test(timeout=1.0):
                         ok = True
                         break
                 except HardwareError as exc:
@@ -388,35 +434,116 @@ class HardwarePage(QWidget):
                 QApplication.processEvents()
                 import time
 
-                time.sleep(0.15)
+                time.sleep(0.2)
             if not ok:
-                client.close()
                 raise HardwareError(
-                    "Arduino не ответил на тест связи. Проверьте COM-порт, скорость 115200 и что загружена прошивка SpdReaderWriter.ino."
+                    "Arduino не ответил на тест связи. Проверьте COM-порт (кнопка «Найти Arduino»), скорость 115200 и что загружена прошивка SpdReaderWriter.ino "
+                    "для AVR-платы (Uno/Nano/Mega)."
                     + (f" ({last_error})" if last_error else "")
                 )
             self._set_client(client, backend, port, baud)
             self.host._settings.setValue("hardwarePort", port)
             self.host._settings.setValue("hardwareBaud", baud)
+            ver: int | None = None
+            report: int | None = None
             try:
                 ver = client.version()
+            except HardwareError as exc:
+                self._log(f"Не удалось прочитать версию прошивки: {exc}")
+            try:
                 report = client.rswp_report()
+            except HardwareError as exc:
+                self._log(f"Не удалось прочитать возможности RSWP: {exc}")
+            if ver is not None and report is not None:
                 self.fw_label.setText(
                     f"Прошивка Arduino: {ver}  ·  возможности RSWP: DDR5 offline {'да' if report & (1 << 5) else 'нет'}, "
                     f"VHV/DDR4 {'да' if report & (1 << 4) else 'нет'}"
                 )
                 self.fw_label.setVisible(True)
-            except HardwareError:
-                pass
+            elif ver is not None:
+                self.fw_label.setText(f"Прошивка Arduino: {ver}. Возможности RSWP не определены.")
+                self.fw_label.setVisible(True)
             self._log(f"Подключено: {port} @ {baud}, Arduino ответил на тест связи.")
             self.conn_label.setText(f"Подключено: {port} @ {baud}. Нажмите «Сканировать шину», чтобы найти планку SPD.")
             self.host.toast("Arduino подключён", "success")
+            self._scan()
         except Exception as exc:
             self._log(f"Ошибка подключения: {exc}")
+            if client is not None:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+            elif backend is not None:
+                try:
+                    backend.close()
+                except Exception:
+                    pass
+            self._set_client(None)
             self.host.show_error("Не удалось подключить Arduino", str(exc))
         finally:
             QApplication.restoreOverrideCursor()
             self._update_controls()
+
+    def _find_arduino(self) -> None:
+        """Перебрать COM-порты и подключиться к первому ответившему Arduino."""
+        try:
+            ports = list_serial_ports()
+        except Exception as exc:
+            self.host.show_error("Не удалось получить список COM-портов", str(exc))
+            return
+        if not ports:
+            self.host.show_error("COM-порты не найдены", "Подключите Arduino, установите драйвер USB-UART и нажмите «Обновить».")
+            return
+        markers = ("arduino", "ch340", "ch341", "usb-serial", "usb serial", "ftdi", "cp210", "silicon labs", "wch", "usb2.0-serial", "acm")
+        ordered = sorted(ports, key=lambda p: 0 if any(m in (p.description + " " + p.hwid).lower() for m in markers) else 1)
+        found: str | None = None
+        baud = self.selected_baud()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for p in ordered:
+                backend = None
+                client = None
+                try:
+                    self._log(f"Поиск Arduino на {p.device}…")
+                    backend = SerialBackend(p.device, baud)
+                    wait_boot = getattr(backend, "wait_boot", None)
+                    if callable(wait_boot):
+                        wait_boot(0.9)
+                        QApplication.processEvents()
+                    client = ArduinoClient(backend, timeout=0.8)
+                    if client.test(timeout=1.0):
+                        found = str(p.device)
+                        self._log(f"Arduino найден на {found}.")
+                        break
+                except Exception as exc:
+                    self._log(f"  {p.device}: нет ответа ({exc})")
+                finally:
+                    if client is not None:
+                        try:
+                            client.close()
+                        except Exception:
+                            pass
+                    elif backend is not None:
+                        try:
+                            backend.close()
+                        except Exception:
+                            pass
+        finally:
+            QApplication.restoreOverrideCursor()
+        if found is None:
+            self.host.show_error(
+                "Arduino не найден",
+                "Ни один COM-порт не ответил на тест прошивки. Проверьте USB-кабель/драйвер, скорость 115200 и что прошит SpdReaderWriter.ino.",
+            )
+            return
+        idx = self.port_combo.findData(found)
+        if idx >= 0:
+            self.port_combo.setCurrentIndex(idx)
+        else:
+            self.port_combo.setEditText(found)
+        self.host.toast(f"Arduino найден: {found}", "success")
+        self._connect()
 
     def _set_client(self, client: ArduinoClient | None, backend=None, port: str = "", baud: int = 115200) -> None:
         self.client = client
@@ -715,4 +842,3 @@ class HardwarePage(QWidget):
             self.host.toast(f"Прошивка Arduino сохранена в {Path(dest) / 'SpdReaderWriter'}", "success")
         except Exception as exc:
             self.host.show_error("Не удалось сохранить прошивку", str(exc))
-

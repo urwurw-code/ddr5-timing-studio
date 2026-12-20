@@ -188,6 +188,26 @@ def test_protocol_rejects_bad_checksum_and_wrong_length(tmp_path):
         client.read(0x50, 0, 64)
 
 
+def test_scan_and_identify_fallbacks_for_quirky_firmware(tmp_path):
+    class QuirkyBackend(FakeArduinoBackend):
+        """ScanBus/Ddr5Detect возвращают 0, но планка читается и отвечает на Probe."""
+
+        def _handle(self, c: bytes) -> None:
+            if c and c[0] in (CMD_SCAN_BUS, CMD_DDR5_DETECT, CMD_DDR4_DETECT):
+                self._respond([0])
+                return
+            super()._handle(c)
+
+    fake = QuirkyBackend()
+    session = HardwareSession(ArduinoClient(fake, timeout=0.5))
+    # ScanBus вернул 0 — срабатывает перебор адресов через ProbeAddress
+    assert session.scan() == [0x50]
+    # Аппаратное определение не сработало — тип определяется по байту 0x02 = 0x12
+    info = session.identify(0x50)
+    assert info.probed and info.is_ddr5 and not info.is_ddr4 and info.size == SPD_SIZE
+    assert session.read_spd(0x50, 64) == demo_bytes()[:64]
+
+
 def test_write_updates_only_changed_pages_and_verifies(tmp_path):
     fake, client, session = make_client(tmp_path)
     before = bytes(fake.memory)
@@ -258,4 +278,3 @@ def test_backup_and_firmware_export(tmp_path):
     text = (tmp_path / "out" / "SpdReaderWriter" / "SpdReaderWriter.ino").read_text(encoding="utf-8")
     assert "SPD-Reader-Writer" in text and "SpdReaderWriterSettings.h" in text
     assert "GNU GENERAL PUBLIC LICENSE" in (tmp_path / "out" / "SpdReaderWriter" / "LICENSE-GPL-3.0.txt").read_text(encoding="utf-8")
-
