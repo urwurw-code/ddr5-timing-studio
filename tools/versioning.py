@@ -26,6 +26,7 @@ VERSION_FILE = ROOT / "VERSION"
 INIT_FILE = ROOT / "src" / "ddr5studio" / "__init__.py"
 STATE_FILE = ROOT / "tools" / "version_state.json"
 VERSION_INFO = ROOT / "tools" / "version_info.txt"
+PYPROJECT = ROOT / "pyproject.toml"
 
 
 def parse(version: str) -> tuple[int, int]:
@@ -62,6 +63,11 @@ def _sync_metadata(version: str) -> None:
     text = re.sub(r"StringStruct\('FileVersion', '[^']+'\)", f"StringStruct('FileVersion', '{version}')", text)
     text = re.sub(r"StringStruct\('ProductVersion', '[^']+'\)", f"StringStruct('ProductVersion', '{version}')", text)
     info.write_text(text, encoding="utf-8")
+    if PYPROJECT.exists():
+        text = PYPROJECT.read_text(encoding="utf-8")
+        text2, n = re.subn(r'^version = "[^"]+"', f'version = "{version}"', text, count=1, flags=re.M)
+        if n == 1:
+            PYPROJECT.write_text(text2, encoding="utf-8")
 
 
 def _read_state() -> dict:

@@ -110,14 +110,14 @@ def test_theme_manager_custom_persistence_update_delete(tmp_path):
     assert manager3.custom == [] and len(manager3.all()) == 10
 
 
-def test_version_is_2_3_and_matches_version_file():
+def test_version_is_2_4_and_matches_version_file():
     root = Path(__file__).resolve().parents[1]
-    assert ddr5studio.__version__ == "2.3"
-    assert (root / "VERSION").read_text(encoding="utf-8").strip() == "2.3"
+    assert ddr5studio.__version__ == "2.4"
+    assert (root / "VERSION").read_text(encoding="utf-8").strip() == "2.4"
     sys.path.insert(0, str(root / "tools"))
     import versioning
     assert versioning.current() == ddr5studio.__version__
-    assert versioning.parse("2.3") == (2, 3)
+    assert versioning.parse("2.4") == (2, 4)
     assert versioning.parse("2.10") == (2, 10)
     assert versioning.parse("3.0") == (3, 0)
     with pytest.raises(ValueError):

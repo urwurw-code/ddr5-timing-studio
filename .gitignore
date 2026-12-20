@@ -20,6 +20,7 @@ dist/
 .testtmp/
 pytest-cache-files-*/
 DDR5TimingStudio_Data/
+.scratch/
 
 # Logs and temporary files
 docs/_*.txt
@@ -32,4 +33,3 @@ tests/_last_run.txt
 .vscode/
 Thumbs.db
 .DS_Store
-

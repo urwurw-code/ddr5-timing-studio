@@ -26,9 +26,9 @@ Write-Host ("Built: {0} ({1:N1} MB)" -f $exe, ((Get-Item -LiteralPath $exe).Leng
 $readme = Join-Path $Root "docs\USER_GUIDE_RU.md"
 $guideTarget = Join-Path $Root "dist\DDR5TimingStudio\README_RU.md"
 if (Test-Path -LiteralPath $readme) { Copy-Item -LiteralPath $readme -Destination $guideTarget -Force }
-foreach ($docName in @("CHECKSUM_NOTES.md", "KINGBANK_AGESA_FIX.md", "THEMES.md")) {
-    $src = Join-Path $Root "docs\$docName"
-    if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $Root "dist\DDR5TimingStudio\$docName") -Force }
+foreach ($doc in Get-ChildItem -LiteralPath (Join-Path $Root "docs") -Filter "*.md" -File) {
+    if ($doc.Name -eq "USER_GUIDE_RU.md") { continue }
+    Copy-Item -LiteralPath $doc.FullName -Destination (Join-Path $Root "dist\DDR5TimingStudio\$($doc.Name)") -Force
 }
 $shots = Join-Path $Root "docs\screenshots"
 $shotsTarget = Join-Path $Root "dist\DDR5TimingStudio\screenshots"

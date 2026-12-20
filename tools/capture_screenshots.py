@@ -101,6 +101,9 @@ def main() -> int:
     window.grab().save(str(out / "09_profiles_dark.png"))
     window.set_theme("light_day")
     pump(4)
+    window._set_page("hardware")
+    pump(5)
+    window.grab().save(str(out / "10_hardware.png"))
 
     for d in window.docs:
         d.saved_snapshot = d.file.snapshot()

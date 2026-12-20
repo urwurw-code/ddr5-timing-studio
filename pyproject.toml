@@ -4,16 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ddr5-timing-studio"
-version = "2.3"
+version = "2.4"
 description = "Редактор DDR5 SPD, профилей XMP 3.0 и AMD EXPO с базой профилей и автопересчётом таймингов"
 requires-python = ">=3.11"
-dependencies = ["PySide6>=6.6"]
+dependencies = ["PySide6>=6.6", "pyserial>=3.5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-ddr5studio = ["assets/*.png", "assets/*.ico", "assets/*.spd", "assets/icons/*.svg"]
+ddr5studio = ["assets/*.png", "assets/*.ico", "assets/*.spd", "assets/icons/*.svg", "assets/arduino/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

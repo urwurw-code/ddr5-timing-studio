@@ -57,6 +57,7 @@ from .dialogs import (
 )
 from .icons import icon
 from .pages import JedecPage, LibraryPage, ProfilesPage, WelcomePage, clear_layout
+from .hardware_page import HardwarePage
 from .theme_dialog import ThemeGalleryDialog
 from .widgets import ToggleSwitch, apply_shadow, icon_label, label, make_button, repolish
 
@@ -161,12 +162,14 @@ class MainWindow(QMainWindow):
         self.profiles_page = ProfilesPage(self)
         self.jedec_page = JedecPage(self)
         self.library_page = LibraryPage(self, self.library)
+        self.hardware_page = HardwarePage(self)
         self._page_widgets: dict[str, QWidget] = {}
         self._page_widgets["welcome"] = self._wrap_page(self.welcome, (28, 8, 28, 20))
         self._page_widgets["profiles"] = self._wrap_page(self.profiles_page, (24, 16, 24, 12))
         self._page_widgets["jedec"] = self._wrap_page(self.jedec_page, (24, 16, 24, 12))
         self._page_widgets["library"] = self._wrap_page(self.library_page, (24, 16, 24, 12))
-        for key in ("welcome", "profiles", "jedec", "library"):
+        self._page_widgets["hardware"] = self._wrap_page(self.hardware_page, (24, 16, 24, 12))
+        for key in ("welcome", "profiles", "jedec", "hardware", "library"):
             self.stack.addWidget(self._page_widgets[key])
         rl.addWidget(self.stack, 1)
         outer.addWidget(self._build_statusbar())
@@ -242,6 +245,12 @@ class MainWindow(QMainWindow):
         self._settings.sync()
         app = QApplication.instance()
         theme.apply_theme(app, new_theme)
+        old_hw = getattr(self, "hardware_page", None)
+        if old_hw is not None:
+            try:
+                old_hw.close_device()
+            except Exception:
+                pass
         # Пересобираем интерфейс, чтобы все inline-стили и иконки получили новые цвета.
         old = self.takeCentralWidget()
         if old is not None:
@@ -277,6 +286,7 @@ class MainWindow(QMainWindow):
         for key, text, ic in (
             ("profiles", "Профили разгона", "layers"),
             ("jedec", "JEDEC и SPD", "chip"),
+            ("hardware", "Планка SPD (Arduino)", "zap"),
             ("library", "База профилей", "database"),
         ):
             btn = QPushButton("  " + text)
@@ -395,6 +405,7 @@ class MainWindow(QMainWindow):
         action("Ctrl+1", lambda: self._on_nav("profiles"))
         action("Ctrl+2", lambda: self._on_nav("jedec"))
         action("Ctrl+3", lambda: self._on_nav("library"))
+        action("Ctrl+4", lambda: self._on_nav("hardware"))
 
     # ------------------------------------------------------------------ уведомления
     def toast(self, message: str, level: str = "success", duration_ms: int = 3600) -> None:
@@ -438,7 +449,7 @@ class MainWindow(QMainWindow):
         for k, btn in self.nav_buttons.items():
             active = k == key
             btn.setChecked(active)
-            ic = {"profiles": "layers", "jedec": "chip", "library": "database"}[k]
+            ic = {"profiles": "layers", "jedec": "chip", "hardware": "zap", "library": "database"}[k]
             btn.setIcon(icon(ic, theme.ACCENT if active else theme.MUTED, 18))
         self.stack.setCurrentWidget(self._page_widgets[key])
         if key == "library":
@@ -451,6 +462,8 @@ class MainWindow(QMainWindow):
             )
         elif key == "jedec":
             self.jedec_page.refresh_from_document(self.current_doc.file if self.current_doc else None)
+        elif key == "hardware":
+            self.hardware_page.refresh_from_document(self.current_doc.file if self.current_doc else None)
 
     # ------------------------------------------------------------------ оболочка
     def refresh_all(self, selected_slot: SlotId | None = None) -> None:
@@ -459,6 +472,7 @@ class MainWindow(QMainWindow):
         self.profiles_page.refresh_from_document(pf, selected_slot)
         self.jedec_page.refresh_from_document(pf)
         self.library_page.refresh()
+        self.hardware_page.refresh_from_document(pf)
         self.refresh_shell()
         if doc is None:
             self._set_page("welcome")
@@ -1037,6 +1051,11 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------- завершение
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        try:
+            if hasattr(self, "hardware_page"):
+                self.hardware_page.close_device()
+        except Exception:
+            pass
         for doc in list(self.docs):
             if not doc.dirty:
                 continue
