@@ -74,6 +74,27 @@ def main() -> int:
     pump(2)
     window.grab().save(str(out / "03_library.png"))
 
+    # Новая единая база полных образов SPD
+    window._set_page("spd_library")
+    pump(4)
+    spd_page = window.spd_library_page
+    if not spd_page.entries:
+        spd_page._add_from_document()
+        pump(4)
+    entry = window.spd_library_page.entries[0]
+    window.spd_library.update_metadata(
+        entry.id,
+        description="Демонстрационный Kingbank 24 Гбит · DDR5-6400 CL32",
+        category="Kingbank",
+        tags="24Gb, Kingbank, 6400, стабильно",
+        notes="TM5 1usmus OK · VDD 1.40 В · нужен обдув\nОбраз сохранён из редактора DDR5 Timing Studio.",
+    )
+    window.spd_library_page.refresh(entry.id)
+    pump(5)
+    window._hide_toast()
+    pump(2)
+    window.grab().save(str(out / "11_spd_library.png"))
+
     gallery = ThemeGalleryDialog(window, window.theme_manager, "light_day")
     gallery.show()
     pump(5)

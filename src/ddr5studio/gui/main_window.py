@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, __version__
 from ..core.constants import SPD_SIZE, SlotId, XMP_HEADER_OFFSET
 from ..core.library import LibraryEntry, ProfileLibrary, default_data_dir
+from ..core.spd_library import SpdImageLibrary
 from ..core.spd import SpdError, SpdFile, SpdFormatError, transfer_profile
 from ..core.timing import (
     MODE_PRESERVE_CYCLES,
@@ -58,6 +59,7 @@ from .dialogs import (
 from .icons import icon
 from .pages import JedecPage, LibraryPage, ProfilesPage, WelcomePage, clear_layout
 from .hardware_page import HardwarePage
+from .spd_library_page import SpdLibraryPage
 from .theme_dialog import ThemeGalleryDialog
 from .widgets import ToggleSwitch, apply_shadow, icon_label, label, make_button, repolish
 
@@ -68,6 +70,7 @@ class Document:
     saved_snapshot: bytes
     undo_stack: list[tuple[bytes, str]] = field(default_factory=list)
     redo_stack: list[tuple[bytes, str]] = field(default_factory=list)
+    spd_image_id: int | None = None
 
     @property
     def dirty(self) -> bool:
@@ -85,6 +88,7 @@ class MainWindow(QMainWindow):
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.backup_dir = self.data_dir / "backups"
         self.library = ProfileLibrary(self.data_dir / "library.db")
+        self.spd_library = SpdImageLibrary(self.data_dir / "library.db")
         self.docs: list[Document] = []
         self.active_index = -1
         self.active_page = "welcome"
@@ -163,13 +167,15 @@ class MainWindow(QMainWindow):
         self.jedec_page = JedecPage(self)
         self.library_page = LibraryPage(self, self.library)
         self.hardware_page = HardwarePage(self)
+        self.spd_library_page = SpdLibraryPage(self, self.spd_library)
         self._page_widgets: dict[str, QWidget] = {}
         self._page_widgets["welcome"] = self._wrap_page(self.welcome, (28, 8, 28, 20))
         self._page_widgets["profiles"] = self._wrap_page(self.profiles_page, (24, 16, 24, 12))
         self._page_widgets["jedec"] = self._wrap_page(self.jedec_page, (24, 16, 24, 12))
         self._page_widgets["library"] = self._wrap_page(self.library_page, (24, 16, 24, 12))
         self._page_widgets["hardware"] = self._wrap_page(self.hardware_page, (24, 16, 24, 12))
-        for key in ("welcome", "profiles", "jedec", "hardware", "library"):
+        self._page_widgets["spd_library"] = self._wrap_page(self.spd_library_page, (24, 16, 24, 12))
+        for key in ("welcome", "profiles", "jedec", "hardware", "library", "spd_library"):
             self.stack.addWidget(self._page_widgets[key])
         rl.addWidget(self.stack, 1)
         outer.addWidget(self._build_statusbar())
@@ -288,6 +294,7 @@ class MainWindow(QMainWindow):
             ("jedec", "JEDEC и SPD", "chip"),
             ("hardware", "Планка SPD (Arduino)", "zap"),
             ("library", "База профилей", "database"),
+            ("spd_library", "База SPD", "file"),
         ):
             btn = QPushButton("  " + text)
             btn.setObjectName("NavBtn")
@@ -406,6 +413,7 @@ class MainWindow(QMainWindow):
         action("Ctrl+2", lambda: self._on_nav("jedec"))
         action("Ctrl+3", lambda: self._on_nav("library"))
         action("Ctrl+4", lambda: self._on_nav("hardware"))
+        action("Ctrl+5", lambda: self._on_nav("spd_library"))
 
     # ------------------------------------------------------------------ уведомления
     def toast(self, message: str, level: str = "success", duration_ms: int = 3600) -> None:
@@ -449,7 +457,7 @@ class MainWindow(QMainWindow):
         for k, btn in self.nav_buttons.items():
             active = k == key
             btn.setChecked(active)
-            ic = {"profiles": "layers", "jedec": "chip", "hardware": "zap", "library": "database"}[k]
+            ic = {"profiles": "layers", "jedec": "chip", "hardware": "zap", "library": "database", "spd_library": "file"}[k]
             btn.setIcon(icon(ic, theme.ACCENT if active else theme.MUTED, 18))
         self.stack.setCurrentWidget(self._page_widgets[key])
         if key == "library":
@@ -464,6 +472,8 @@ class MainWindow(QMainWindow):
             self.jedec_page.refresh_from_document(self.current_doc.file if self.current_doc else None)
         elif key == "hardware":
             self.hardware_page.refresh_from_document(self.current_doc.file if self.current_doc else None)
+        elif key == "spd_library":
+            self.spd_library_page.refresh()
 
     # ------------------------------------------------------------------ оболочка
     def refresh_all(self, selected_slot: SlotId | None = None) -> None:
@@ -473,6 +483,7 @@ class MainWindow(QMainWindow):
         self.jedec_page.refresh_from_document(pf)
         self.library_page.refresh()
         self.hardware_page.refresh_from_document(pf)
+        self.spd_library_page.refresh()
         self.refresh_shell()
         if doc is None:
             self._set_page("welcome")
