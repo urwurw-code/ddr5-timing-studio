@@ -248,3 +248,50 @@ def test_spd_library_theme_switch_keeps_database_entries(window, qapp, tmp_path)
     assert window.set_theme("light_day")
     qapp.processEvents()
     assert window.active_page == "spd_library" and len(window.spd_library_page.entries) == 1
+
+
+def test_spd_detail_panel_does_not_clip_long_text_or_buttons(window, qapp, tmp_path):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QPushButton
+
+    window.resize(1240, 760)
+    window.open_demo()
+    qapp.processEvents()
+    page = open_page(window, qapp)
+    page._add_from_document()
+    qapp.processEvents()
+    image = page.entries[0]
+    long_dir = str(tmp_path / ("очень_длинная_папка_" * 8))
+    page.library.update_metadata(
+        image.id,
+        name="1-Kingbank Technology Co Ltd " + "очень длинное имя " * 4,
+        description="Очень длинное описание набора таймингов для проверки переноса текста в узкой карточке " * 3,
+        category="Категория с очень длинным названием Kingbank 24Gb OEM",
+        tags="24Gb, Kingbank, 6400, стабильно, длинный тег, ещё один тег",
+    )
+    # Ещё одна ревизия с длинным примечанием — строка истории не должна растягивать панель
+    from ddr5studio.core.spd import SpdFile
+    data = bytearray(page.library.data(image.id))
+    data[100] ^= 0x22
+    spd = SpdFile(bytes(data))
+    spd.recalc_all_crcs()
+    page.library.update_content(image.id, spd.snapshot(), change_note="Очень длинное примечание к ревизии " * 5)
+    page.refresh(image.id)
+    window.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    assert page.detail_panel.width() == 420
+    assert page.detail_scroll.horizontalScrollBar().maximum() == 0
+    host = page.detail_host
+    widgets = [page.name_edit, page.description_edit, page.category_edit, page.tags_edit, page.notes_edit, page.history_combo]
+    widgets += [b for b in host.findChildren(QPushButton) if b.parent() is host or b.parent() is not None]
+    for w in widgets:
+        if not w.isVisible():
+            continue
+        x = w.mapTo(host, QPoint(0, 0)).x()
+        assert x >= 0, getattr(w, "text", lambda: "")()
+        assert x + w.width() <= host.width() + 1, (type(w).__name__, getattr(w, "text", lambda: "")() if hasattr(w, "text") else "", x, w.width(), host.width())
+    # Все поля ввода и кнопки должны иметь ненулевую ширину и помещаться по ширине viewport
+    viewport_w = page.detail_scroll.viewport().width()
+    for w in [page.name_edit, page.description_edit, page.category_edit, page.tags_edit, page.notes_edit, page.history_combo]:
+        assert w.width() > 100 and w.width() <= viewport_w

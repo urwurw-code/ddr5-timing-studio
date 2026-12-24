@@ -218,14 +218,17 @@ class SpdLibraryPage(QWidget):
 
         self.detail_panel = QFrame()
         self.detail_panel.setObjectName("DetailPanel")
-        self.detail_panel.setFixedWidth(388)
+        self.detail_panel.setFixedWidth(420)
         panel_l = QVBoxLayout(self.detail_panel)
         panel_l.setContentsMargins(2, 2, 2, 2)
         self.detail_scroll = QScrollArea()
         self.detail_scroll.setWidgetResizable(True)
         self.detail_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # Горизонтальная прокрутка — только аварийный fallback; обычные поля и
+        # кнопки должны укладываться в ширину панели без обрезания.
+        self.detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.detail_host = QWidget()
+        self.detail_host.setMinimumWidth(0)
         self.detail_layout = QVBoxLayout(self.detail_host)
         self.detail_layout.setContentsMargins(14, 13, 14, 13)
         self.detail_layout.setSpacing(7)
@@ -405,7 +408,7 @@ class SpdLibraryPage(QWidget):
         full = self.library.get(image.id, with_data=True) or image
         top = QHBoxLayout()
         top.addWidget(icon_label("file", theme.ACCENT, 17))
-        top.addWidget(label(f"ЗАПИСЬ #{image.id} · РЕВИЗИЯ {image.revision}", "CardTitle"), 1)
+        top.addWidget(label(f"ЗАПИСЬ #{image.id} · R{image.revision}", "CardTitle"), 1)
         fav_btn = make_button("★ В избранном" if image.favorite else "☆ В избранное", "star", "ghost", icon_size=14)
         fav_btn.setToolTip("Убрать/добавить в избранное")
         fav_btn.clicked.connect(self._toggle_favorite)
@@ -425,27 +428,19 @@ class SpdLibraryPage(QWidget):
         self.description_edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.description_edit.setPlaceholderText("Краткое описание набора таймингов/модуля…")
         self.detail_layout.addWidget(self.description_edit)
-        row = QHBoxLayout()
-        row.setSpacing(7)
-        col1 = QVBoxLayout()
-        col1.setSpacing(3)
-        col1.addWidget(label("КАТЕГОРИЯ", "FieldCaption"))
+        # Поля идут вертикально: в узкой правой панели два столбца обрезались.
+        self.detail_layout.addWidget(label("КАТЕГОРИЯ", "FieldCaption"))
         self.category_edit = QLineEdit(image.category)
         self.category_edit.setMinimumWidth(0)
         self.category_edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.category_edit.setPlaceholderText("например, Kingbank 24Gb / OEM")
-        col1.addWidget(self.category_edit)
-        row.addLayout(col1, 1)
-        col2 = QVBoxLayout()
-        col2.setSpacing(3)
-        col2.addWidget(label("ТЕГИ (через запятую)", "FieldCaption"))
+        self.detail_layout.addWidget(self.category_edit)
+        self.detail_layout.addWidget(label("ТЕГИ (через запятую)", "FieldCaption"))
         self.tags_edit = QLineEdit(image.tags_text)
         self.tags_edit.setMinimumWidth(0)
         self.tags_edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.tags_edit.setPlaceholderText("6400, стабильно, 24Gb…")
-        col2.addWidget(self.tags_edit)
-        row.addLayout(col2, 1)
-        self.detail_layout.addLayout(row)
+        self.detail_layout.addWidget(self.tags_edit)
         self.detail_layout.addWidget(label("ЗАМЕТКИ", "FieldCaption"))
         self.notes_edit = QPlainTextEdit(image.notes)
         self.notes_edit.setMinimumWidth(0)
@@ -461,47 +456,61 @@ class SpdLibraryPage(QWidget):
         self._detail_meta["apply_btn"] = apply_btn
         self.detail_layout.addWidget(divider())
 
-        meta = label(
-            f"Part Number: {image.part_number or '—'}\n"
-            f"DRAM vendor: {image.dram_vendor or '—'} · SPD vendor: {image.spd_vendor or '—'}\n"
-            f"Серийный номер: {image.serial_number or '—'} · плотность: {image.dram_density_gb} Гбит/чип\n"
-            f"JEDEC: {image.base_rate} MT/s · XMP: {image.xmp_count} · EXPO: {image.expo_count} · {image.crc_summary}\n"
-            f"SHA-256: {image.sha256[:16]}…{image.sha256[-8:]}\n"
-            f"Создан: {image.created_at[:19].replace('T', ' ')} · изменён: {image.updated_at[:19].replace('T', ' ')}\n"
-            f"Источник: {image.source_file or '—'}" + (f" · {image.source_path}" if image.source_path else ""),
-            "Muted", wrap=True, selectable=True,
-        )
+        src_name = image.source_file or "—"
+        src_dir = str(Path(image.source_path).parent) if image.source_path else ""
+        meta_lines = [
+            f"Part Number: {image.part_number or '—'}",
+            f"DRAM vendor: {image.dram_vendor or '—'}",
+            f"SPD vendor: {image.spd_vendor or '—'}",
+            f"Серийный номер: {image.serial_number or '—'}",
+            f"Плотность: {image.dram_density_gb} Гбит/чип",
+            f"JEDEC: {image.base_rate} MT/s · XMP: {image.xmp_count} · EXPO: {image.expo_count}",
+            f"CRC: {image.crc_summary}",
+            f"SHA-256: {image.sha256[:16]}…{image.sha256[-8:]}",
+            f"Создан: {image.created_at[:19].replace('T', ' ')}",
+            f"Изменён: {image.updated_at[:19].replace('T', ' ')}",
+            f"Источник: {src_name}",
+        ]
+        if src_dir:
+            meta_lines.append(f"Папка: {src_dir}")
+        meta = label("\n".join(meta_lines), "Muted", wrap=True, selectable=True)
         meta.setMinimumWidth(0)
         meta.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        meta.setToolTip(image.source_path or src_name)
         self.detail_layout.addWidget(meta)
         open_btn = make_button("Открыть в редакторе", "open", "primary", icon_size=15)
         open_btn.setToolTip("Извлечь образ из базы в рабочий файл и открыть в редакторе (двойной клик по строке)")
         open_btn.clicked.connect(self._open_entry)
         self.detail_layout.addWidget(open_btn)
         self._detail_meta["open_btn"] = open_btn
+        update_btn = make_button("Обновить из открытого SPD", "refresh", "secondary", icon_size=14)
+        update_btn.setToolTip("Заменить содержимое записи текущим открытым документом; старая версия останется в истории")
+        update_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        update_btn.clicked.connect(self._update_from_document)
+        self.detail_layout.addWidget(update_btn)
+        self._detail_meta["update_from_doc_btn"] = update_btn
         row2 = QHBoxLayout()
         row2.setSpacing(6)
         export_btn = make_button("Экспорт SPD…", "export", "secondary", icon_size=14)
+        export_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         export_btn.clicked.connect(self._export_entry)
-        row2.addWidget(export_btn)
-        update_btn = make_button("Обновить из открытого SPD", "refresh", "secondary", icon_size=14)
-        update_btn.setToolTip("Заменить содержимое записи текущим открытым документом; старая версия останется в истории")
-        update_btn.clicked.connect(self._update_from_document)
-        row2.addWidget(update_btn)
+        row2.addWidget(export_btn, 1)
+        dup_btn = make_button("Дублировать", "copy", "secondary", icon_size=14)
+        dup_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        dup_btn.clicked.connect(self._duplicate_entry)
+        row2.addWidget(dup_btn, 1)
         self.detail_layout.addLayout(row2)
-        self._detail_meta["update_from_doc_btn"] = update_btn
         row3 = QHBoxLayout()
         row3.setSpacing(6)
-        dup_btn = make_button("Дублировать", "copy", "secondary", icon_size=14)
-        dup_btn.clicked.connect(self._duplicate_entry)
-        row3.addWidget(dup_btn)
         verify_btn = make_button("Проверить SHA/CRC", "check", "ghost", icon_size=14)
+        verify_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         verify_btn.clicked.connect(self._verify_entry)
-        row3.addWidget(verify_btn)
+        row3.addWidget(verify_btn, 1)
         del_btn = make_button("Удалить", "trash", "danger_ghost", icon_size=14)
+        del_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         del_btn.setToolTip("Удалить выбранные записи и всю их историю (необратимо)")
         del_btn.clicked.connect(self._delete_entries)
-        row3.addWidget(del_btn)
+        row3.addWidget(del_btn, 1)
         self.detail_layout.addLayout(row3)
         self.status_label = label("", "Faint", wrap=True, selectable=True)
         self.detail_layout.addWidget(self.status_label)
@@ -511,17 +520,23 @@ class SpdLibraryPage(QWidget):
         self._history = self.library.history(image.id)
         self.history_combo = QComboBox()
         self.history_combo.setToolTip("Ревизии образа: при обновлении содержимого старая версия сохраняется здесь")
+        self.history_combo.setMinimumWidth(0)
+        self.history_combo.setMinimumContentsLength(10)
+        self.history_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.history_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         for rev in self._history:
             note = f" — {rev.note}" if rev.note else ""
             self.history_combo.addItem(f"r{rev.revision} · {rev.created_at[:16].replace('T', ' ')} · {rev.sha256[:8]}{note}", rev.id)
         self.detail_layout.addWidget(self.history_combo)
         hrow = QHBoxLayout()
         hrow.setSpacing(6)
-        restore_btn = make_button("Восстановить версию", "undo", "secondary", icon_size=14)
+        restore_btn = make_button("Восстановить", "undo", "secondary", icon_size=14)
+        restore_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         restore_btn.setToolTip("Восстановить выбранную ревизию как новую текущую версию (история не теряется)")
         restore_btn.clicked.connect(self._restore_revision)
         hrow.addWidget(restore_btn)
         exp_rev_btn = make_button("Экспорт версии…", "download", "ghost", icon_size=14)
+        exp_rev_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         exp_rev_btn.clicked.connect(self._export_revision)
         hrow.addWidget(exp_rev_btn)
         self.detail_layout.addLayout(hrow)
