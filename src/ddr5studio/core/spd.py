@@ -112,6 +112,17 @@ def _decode_ascii(raw: bytes) -> str:
     return raw.decode("ascii", "replace").strip()
 
 
+def _parse_hex2(value: str, caption: str) -> tuple[str, bytes]:
+    """Разобрать 2-байтный идентификатор JEDEC (4 hex-цифры, необязательно 0x)."""
+    text = str(value).strip().replace(" ", "").replace("\t", "")
+    if text.lower().startswith("0x"):
+        text = text[2:]
+    if len(text) != 4 or any(ch not in "0123456789abcdefABCDEF" for ch in text):
+        raise ValueError(f"{caption}: нужно ровно 4 шестнадцатеричные цифры (0–9, A–F), например 80AD.")
+    raw = bytes.fromhex(text)
+    return raw.hex().upper(), raw
+
+
 def _ascii_name_bytes(name: str, length: int = 16) -> bytes:
     clean = name.replace("\0", " ").strip()
     encoded = clean.encode("ascii", "replace")
@@ -521,6 +532,20 @@ class SpdFile:
     def dram_manufacturer_id(self) -> str:
         return bytes(self.data[552:554]).hex().upper()
 
+    def set_module_manufacturer_id(self, value: str) -> str:
+        """Записать SPD · module vendor ID (2 байта 512–513, 4 hex-цифры) и обновить CRC JEDEC."""
+        canonical, raw = _parse_hex2(value, "SPD · module vendor ID")
+        self.data[512:514] = raw
+        self._update_base_crc()
+        return canonical
+
+    def set_dram_manufacturer_id(self, value: str) -> str:
+        """Записать DRAM manufacturer ID (2 байта 552–553, 4 hex-цифры) и обновить CRC JEDEC."""
+        canonical, raw = _parse_hex2(value, "DRAM manufacturer ID")
+        self.data[552:554] = raw
+        self._update_base_crc()
+        return canonical
+
     @property
     def serial_number(self) -> str:
         """Серийный номер: 4 байта 517..520, старший байт первым, 8 hex-цифр."""
@@ -577,6 +602,22 @@ class SpdFile:
         if year is None:
             return "—"
         return f"{year}" + (f", неделя {week:02d}" if week else "")
+
+    def set_manufacture_date(self, year: int, week: int) -> str:
+        """Записать дату выпуска (год 2000–2099, неделя 1–53) в байты 515–516 в BCD и обновить CRC JEDEC."""
+        try:
+            year_i, week_i = int(year), int(week)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Дата выпуска: год и неделя должны быть целыми числами.") from exc
+        if not 2000 <= year_i <= 2099:
+            raise ValueError("Дата выпуска: год должен быть в диапазоне 2000–2099.")
+        if not 1 <= week_i <= 53:
+            raise ValueError("Дата выпуска: неделя должна быть в диапазоне 1–53.")
+        yy = year_i - 2000
+        self.data[515] = ((yy // 10) << 4) | (yy % 10)
+        self.data[516] = ((week_i // 10) << 4) | (week_i % 10)
+        self._update_base_crc()
+        return self.manufacture_date
 
     def base_timings(self) -> dict[str, int]:
         return {s.key: get_u16le(self.data, s.offset) for s in BASE_TIMING_SPECS}

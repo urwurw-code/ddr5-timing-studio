@@ -1,4 +1,4 @@
-# DDR5 Timing Studio 2.7
+# DDR5 Timing Studio 2.8
 
 Настольный редактор дампов **DDR5 SPD** для Windows: XMP 3.0, AMD EXPO, перенос и конвертация профилей, локальная база и автоматический пересчёт таймингов при смене частоты.
 
@@ -8,17 +8,18 @@
 
 ![Профиль DDR5-6800 после автоматического пересчёта на 6400 MT/s](docs/screenshots/02_autorecalc.png)
 
-## Что нового в версиях 2.2–2.7
+## Что нового в версиях 2.2–2.8
 
 | Требование | Что реализовано |
 |---|---|
+| Исправление первого окна и расширение «Идентификации модуля» (2.8) | Приветственный экран теперь в прокручиваемой области: карточки преимуществ получили достаточную высоту, длинный текст и список недавних файлов больше не обрезаются и не перекрывают друг друга; версия берётся из `__version__`, длинные пути сокращаются с подсказкой. В карточке **«Идентификация модуля»** (JEDEC) стали редактируемыми **DRAM manufacturer ID**, **SPD · module vendor ID** и **дата выпуска** (ГГГГ-НН) — наравне с Part Number и серийным номером; CRC JEDEC пересчитывается, неверный ввод отклоняется, работает отмена. |
 | Единая база содержимого SPD (2.7) | Новая страница **«База SPD»** (`Ctrl+5`): полные 1024-байтные образы SPD хранятся как BLOB в общем `library.db` вместе с базой XMP/EXPO-профилей. Для каждой записи: имя, описание, категория, теги, заметки, избранное, автоматические метаданные (Part Number, вендоры, плотность, частота, XMP/EXPO, CRC, SHA-256), история ревизий, поиск/фильтры/сортировки. Полный CRUD: добавление из открытого документа, импорт файлов/папки/JSON, открытие в редакторе, обновление содержимого из редактора с созданием ревизии, редактирование метаданных, переименование, дублирование, удаление (в том числе нескольких записей), восстановление и экспорт ревизий, экспорт SPD-файлов и всей базы в JSON, проверка SHA/CRC. Подробности — [docs/SPD_LIBRARY.md](docs/SPD_LIBRARY.md). |
 | Проблема Kingbank с новыми AGESA + кнопка исправления | На вкладке **JEDEC и SPD** появилась кнопка **«Исправить AGESA / Kingbank»** и предупреждающий баннер. Программа находит 24/48-Гбит «non-binary» модули с заниженными tRFC (295/160/130 нс вместо 410/220/190 нс) в JEDEC и всех XMP/EXPO-профилях, показывает список изменений и после подтверждения поднимает только заниженные значения с пересчётом всех CRC. Подробный разбор — [docs/KINGBANK_AGESA_FIX.md](docs/KINGBANK_AGESA_FIX.md). |
 | Несколько тем (10, 50/50) + кастомные, по умолчанию светлая | **10 встроенных тем: 5 светлых и 5 тёмных.** По умолчанию — светлая «Дневная». Кнопка **«Тема»** в шапке открывает галерею с палитрами; можно создать свою тему (название, тип, 11 цветов), изменить или удалить её. Пользовательские темы хранятся в `themes.json`, выбранная тема запоминается. |
 | Редактирование названия XMP-профилей | Имя XMP 1–3 редактируется прямо в шапке карточки профиля; добавлена явная кнопка **«Переименовать»**, которая выделяет поле для ввода. До 16 латинских символов, CRC заголовка XMP пересчитывается. EXPO и пользовательские XMP 4/5 по спецификации имени в SPD не хранят — для них поле недоступно. |
 | Примечания в базе профилей | В карточке записи базы появилось многострочное поле **«Заметка к профилю»** и кнопка **«Сохранить»**. Примечания хранятся в SQLite, переживают перезапуск, участвуют в поиске и не записываются в SPD. |
 | Портативное хранение (2.3) | Все данные приложения хранятся в папке **`DDR5TimingStudio_Data` рядом с EXE**: база `library.db`, `backups\`, `themes.json`, `settings.ini`, `samples\` и распакованный `runtime\` одиночного EXE. Если папка рядом с EXE только для чтения, используется `%LOCALAPPDATA%\DDR5TimingStudio`. |
-| Автонумерация версий начиная с 2.2 | Версия вынесена в `VERSION` (сейчас **2.7**). `tools/versioning.py` и `tools/build_release.ps1` автоматически увеличивают **minor** для каждой следующей успешной сборки: **2.7 → 2.7 → 2.7 → 2.7…** до тех пор, пока пользователь вручную не установит версию 3.0. Номер синхронизируется в `__version__`, метаданных EXE и именах файлов сборки. |
+| Автонумерация версий начиная с 2.2 | Версия вынесена в `VERSION` (сейчас **2.8**). `tools/versioning.py` и `tools/build_release.ps1` автоматически увеличивают **minor** для каждой следующей успешной сборки: **2.8 → 2.8 → 2.8 → 2.8…** до тех пор, пока пользователь вручную не установит версию 3.0. Номер синхронизируется в `__version__`, метаданных EXE и именах файлов сборки. |
 
 ### Возможности версии 2.0 (сохранены)
 
@@ -33,8 +34,8 @@
 
 ## Быстрый старт
 
-1. Скачайте **один файл** [`DDR5TimingStudio_2.7.exe`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.7/DDR5TimingStudio_2.7.exe) и запустите его (установка и права администратора не нужны). Приложение открывается в светлой теме «Дневная».
-2. При первом запуске встроенный рантайм распаковывается в папку **`DDR5TimingStudio_Data\runtime\2.7-…` рядом с EXE** (обычно 1–3 секунды). Повторные запуски используют готовый кэш. Если рядом с EXE запись недоступна (например, EXE лежит в Program Files), лаунчер сохраняет данные в `%LOCALAPPDATA%\DDR5TimingStudio`, а рантайм — в `%LOCALAPPDATA%`, `%APPDATA%` или `%TEMP%`.
+1. Скачайте **один файл** [`DDR5TimingStudio_2.8.exe`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.8/DDR5TimingStudio_2.8.exe) и запустите его (установка и права администратора не нужны). Приложение открывается в светлой теме «Дневная».
+2. При первом запуске встроенный рантайм распаковывается в папку **`DDR5TimingStudio_Data\runtime\2.8-…` рядом с EXE** (обычно 1–3 секунды). Повторные запуски используют готовый кэш. Если рядом с EXE запись недоступна (например, EXE лежит в Program Files), лаунчер сохраняет данные в `%LOCALAPPDATA%\DDR5TimingStudio`, а рантайм — в `%LOCALAPPDATA%`, `%APPDATA%` или `%TEMP%`.
 3. Нажмите **«Открыть SPD»** и выберите 1024-байтный дамп DDR5 (`*.spd`, `*.bin`, `*.rom`). Для знакомства используйте **«Открыть пример»** — откроется копия, оригинал не меняется.
 4. Выберите профиль слева, измените частоту или тайминги. Изменения держатся в памяти до нажатия **«Сохранить»** (`Ctrl+S`).
 
@@ -42,7 +43,7 @@
 
 Как именно считаются и пересчитываются CRC (с проверкой на реальном дампе) — в [docs/CHECKSUM_NOTES.md](docs/CHECKSUM_NOTES.md).
 
-Портативный архив [`DDR5TimingStudio_v2.7_portable.zip`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.7/DDR5TimingStudio_v2.7_portable.zip) остаётся как альтернатива для запуска без распаковки рантайма: распакуйте его целиком и запустите `DDR5TimingStudio\DDR5TimingStudio.exe`.
+Портативный архив [`DDR5TimingStudio_v2.8_portable.zip`](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.8/DDR5TimingStudio_v2.8_portable.zip) остаётся как альтернатива для запуска без распаковки рантайма: распакуйте его целиком и запустите `DDR5TimingStudio\DDR5TimingStudio.exe`.
 
 ## Возможности
 
@@ -151,10 +152,10 @@
 
 ## Состав поставки
 
-- [DDR5TimingStudio_2.7.exe](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.7/DDR5TimingStudio_2.7.exe) — **основная поставка: один самодостаточный EXE** (~48 МБ) со встроенным сжатым рантаймом и всеми ресурсами (в GitHub Releases; в git-репозиторий бинарники не коммитятся).
-- [DDR5TimingStudio_v2.7_portable.zip](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.7/DDR5TimingStudio_v2.7_portable.zip) — альтернативный портативный комплект (распаковать и запустить `DDR5TimingStudio\DDR5TimingStudio.exe`).
+- [DDR5TimingStudio_2.8.exe](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.8/DDR5TimingStudio_2.8.exe) — **основная поставка: один самодостаточный EXE** (~48 МБ) со встроенным сжатым рантаймом и всеми ресурсами (в GitHub Releases; в git-репозиторий бинарники не коммитятся).
+- [DDR5TimingStudio_v2.8_portable.zip](https://github.com/urwurw-code/ddr5-timing-studio/releases/download/v2.8/DDR5TimingStudio_v2.8_portable.zip) — альтернативный портативный комплект (распаковать и запустить `DDR5TimingStudio\DDR5TimingStudio.exe`).
 - `src\ddr5studio\` — исходный код: `core` (SPD, CRC, пересчёт, SQLite) и `gui` (PySide6).
-- `tests\` — **96 автотестов**: разбор/запись, CRC, сценарии XMP↔EXPO, атомарность, база профилей, **единая база образов SPD (CRUD, ревизии, импорт/экспорт, GUI)**, идентификация, Kingbank/AGESA fix, 10 тем и пользовательские темы, автонумерация версий, портативные пути данных, обёртка ядра SPD-Reader-Writer и аппаратные GUI-сценарии.
+- `tests\` — **99 автотестов**: разбор/запись, CRC, сценарии XMP↔EXPO, атомарность, база профилей, единая база образов SPD, редактирование идентификации (DRAM/SPD vendor ID и дата выпуска), Kingbank/AGESA fix, 10 тем, автонумерация версий, портативные пути данных, обёртка ядра SPD-Reader-Writer, первый экран и аппаратные GUI-сценарии.
 - `tools\capture_screenshots.py`, `tools\build.ps1`, `tools\build_onefile.ps1`, `tools\build_release.ps1`, `tools\versioning.py`, `tools\OneFileStub.cs.template`, `DDR5TimingStudio.spec`, `tools\github_release.py` (загрузка исходников и релиза на GitHub).
 - `docs\KINGBANK_AGESA_FIX.md` — разбор проблемы Kingbank с новыми AGESA и описание исправления. `docs\THEMES.md` — список тем и формат пользовательских тем. `docs\HARDWARE_ARDUINO.md` — аппаратное чтение/запись через Arduino, RSWP и лицензионные оговорки.
 - `docs\SPD_LIBRARY.md` — единая база содержимого SPD: схема хранения, ревизии и полный перечень операций.
@@ -180,12 +181,12 @@ powershell -ExecutionPolicy Bypass -File tools\build_release.ps1
 powershell -ExecutionPolicy Bypass -File tools\build.ps1 -SkipTests
 
 # только один EXE из готового портативного zip
-powershell -ExecutionPolicy Bypass -File tools\build_onefile.ps1 -Version 2.7
+powershell -ExecutionPolicy Bypass -File tools\build_onefile.ps1 -Version 2.8
 ```
 
 ### Автонумерация версий
 
-Текущая версия хранится в `VERSION` (**2.7**) в формате `major.minor` без patch. `tools/versioning.py` синхронизирует её с `src/ddr5studio/__init__.py` и `tools/version_info.txt`. `tools/build_release.ps1` вызывает `begin-build`: первая сборка использует 2.7 как есть, каждая следующая успешная сборка автоматически получает следующий **minor** — **2.8, 2.9, 2.10, …** — и имена файлов `DDR5TimingStudio_<версия>.exe` / `DDR5TimingStudio_v<версия>_portable.zip` формируются из неё. Автоинкремент не переходит на major 3: версия 3.0 выставляется только вручную (`python tools/versioning.py set 3.0`), когда пользователь разрешит. Ручной инкремент minor: `python tools/versioning.py bump-minor`.
+Текущая версия хранится в `VERSION` (**2.8**) в формате `major.minor` без patch. `tools/versioning.py` синхронизирует её с `src/ddr5studio/__init__.py` и `tools/version_info.txt`. `tools/build_release.ps1` вызывает `begin-build`: первая сборка использует 2.8 как есть, каждая следующая успешная сборка автоматически получает следующий **minor** — **2.9, 2.10, 2.11, …** — и имена файлов `DDR5TimingStudio_<версия>.exe` / `DDR5TimingStudio_v<версия>_portable.zip` формируются из неё. Автоинкремент не переходит на major 3: версия 3.0 выставляется только вручную (`python tools/versioning.py set 3.0`), когда пользователь разрешит. Ручной инкремент minor: `python tools/versioning.py bump-minor`.
 
 Встроенная самопроверка собранного EXE (реальная платформа Windows; после локальной сборки `dist\DDR5TimingStudio\DDR5TimingStudio.exe`):
 
@@ -199,7 +200,7 @@ dist\DDR5TimingStudio\DDR5TimingStudio.exe --data-dir .\selftest_runtime --self-
 
 ### Как устроен одиночный EXE
 
-`DDR5TimingStudio_2.7.exe` — это нативный Windows-лаунчер (.NET Framework 4.x, входит в Windows 10/11) с встроенным сжатым портативным рантаймом. При первом запуске он извлекает содержимое и все пользовательские данные в папку **`DDR5TimingStudio_Data` рядом с EXE** и запускает `DDR5TimingStudio.exe` с теми же аргументами. Поэтому один EXE не требует Python, Qt или установленного .NET SDK; нужен только стандартный .NET Framework 4.x, присутствующий в Windows 10/11. Для принудительного каталога данных можно задать `--data-dir` или переменную `DDR5STUDIO_DATA_DIR`, для каталога распаковки — `DDR5STUDIO_RUNTIME_DIR`.
+`DDR5TimingStudio_2.8.exe` — это нативный Windows-лаунчер (.NET Framework 4.x, входит в Windows 10/11) с встроенным сжатым портативным рантаймом. При первом запуске он извлекает содержимое и все пользовательские данные в папку **`DDR5TimingStudio_Data` рядом с EXE** и запускает `DDR5TimingStudio.exe` с теми же аргументами. Поэтому один EXE не требует Python, Qt или установленного .NET SDK; нужен только стандартный .NET Framework 4.x, присутствующий в Windows 10/11. Для принудительного каталога данных можно задать `--data-dir` или переменную `DDR5STUDIO_DATA_DIR`, для каталога распаковки — `DDR5STUDIO_RUNTIME_DIR`.
 
 ## Технические детали
 

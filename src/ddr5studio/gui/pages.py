@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QPlainTextEdit,
@@ -49,6 +51,7 @@ from ..core.constants import (
 from ..core.library import LibraryEntry, ProfileLibrary
 from ..core.model import Issue, Profile, validate_profile
 from ..core.spd import SpdFile
+from .. import __version__
 from ..core.timing import (
     MODE_HINTS,
     MODE_LABELS,
@@ -978,7 +981,7 @@ class JedecPage(QWidget):
             cap = label(caption, "FieldLabel")
             cap.setFixedWidth(154)
             row.addWidget(cap)
-            if key in ("part", "serial"):
+            if key in ("part", "serial", "dram_id", "spd_mfr", "date"):
                 edit = QLineEdit()
                 edit.setObjectName("IdentityEdit")
                 edit.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -991,13 +994,35 @@ class JedecPage(QWidget):
                         "Part Number модуля: до 30 печатных ASCII-символов (байты 521–550). "
                         "Нажмите Enter или перейдите в другое поле — CRC JEDEC пересчитается автоматически."
                     )
-                else:
+                elif key == "serial":
                     edit.setMaxLength(10)
                     edit.setPlaceholderText("00000000")
                     edit.setValidator(QRegularExpressionValidator(QRegularExpression(r"(?:0[xX])?[0-9A-Fa-f]{0,8}")))
                     edit.setToolTip(
                         "Серийный номер: 4 байта 517–520, старший байт первым (8 hex-цифр, можно с 0x). "
                         "Нажмите Enter — CRC JEDEC пересчитается автоматически."
+                    )
+                elif key in ("dram_id", "spd_mfr"):
+                    edit.setMaxLength(6)
+                    edit.setPlaceholderText("80AD")
+                    edit.setValidator(QRegularExpressionValidator(QRegularExpression(r"(?:0[xX])?[0-9A-Fa-f]{0,4}")))
+                    if key == "dram_id":
+                        edit.setToolTip(
+                            "DRAM manufacturer ID: 2 байта 552–553, 4 hex-цифры (можно с 0x). "
+                            "Нажмите Enter — CRC JEDEC пересчитается автоматически."
+                        )
+                    else:
+                        edit.setToolTip(
+                            "SPD · module vendor ID (JEP106 производителя модуля): 2 байта 512–513, 4 hex-цифры. "
+                            "Нажмите Enter — CRC JEDEC пересчитается автоматически."
+                        )
+                else:
+                    edit.setObjectName("IdentityEdit")
+                    edit.setMaxLength(24)
+                    edit.setPlaceholderText("2024-34")
+                    edit.setToolTip(
+                        "Дата выпуска: год 2000–2099 и неделя 1–53, например 2024-34 (байты 515–516, BCD). "
+                        "Можно ввести «2024, неделя 34». Нажмите Enter — CRC JEDEC пересчитается автоматически."
                     )
                 edit.editingFinished.connect(lambda k=key: self._on_identity_edit_finished(k))
                 self.identity_edits[key] = edit
@@ -1011,7 +1036,7 @@ class JedecPage(QWidget):
                 row.addWidget(value, 1)
             il.addLayout(row)
         edit_note = label(
-            "Part Number и серийный номер можно изменить прямо в полях выше — CRC JEDEC пересчитается автоматически.",
+            "Part Number, серийный номер, DRAM manufacturer ID, SPD · module vendor ID и дату выпуска можно изменить в полях выше — CRC JEDEC пересчитается автоматически.",
             "Faint",
             wrap=True,
         )
@@ -1155,27 +1180,27 @@ class JedecPage(QWidget):
                 self.kingbank_btn.setStyleSheet("")
                 self.kingbank_btn.setToolTip(kb.summary())
             vals = self.identity_values
-            vals["dram_id"].setText(d.dram_manufacturer_id or "—")
-            vals["spd_mfr"].setText(d.module_manufacturer_id or "—")
-            vals["date"].setText(d.manufacture_date)
             vals["form"].setText(d.module_type)
             vals["density"].setText(f"{d.density_gb} Гбит/чип" if d.density_gb else "не указана")
             vals["device"].setText(f"x{d.device_width} · {d.bank_groups} BG ×{d.banks_per_group}")
             vals["revision"].setText(f"{d.spd_revision} · 0x{d.bytes_used:02X} ({d.bytes_used})")
-            part_edit = self.identity_edits.get("part")
-            if part_edit is not None:
-                part_edit.blockSignals(True)
-                if part_edit.text() != d.part_number:
-                    part_edit.setText(d.part_number)
-                    part_edit.setCursorPosition(0)
-                part_edit.blockSignals(False)
-            serial_edit = self.identity_edits.get("serial")
-            if serial_edit is not None:
-                serial_edit.blockSignals(True)
-                if serial_edit.text() != d.serial_number:
-                    serial_edit.setText(d.serial_number)
-                    serial_edit.setCursorPosition(0)
-                serial_edit.blockSignals(False)
+            y, w = d.manufacture_year, d.manufacture_week
+            editable_values = {
+                "part": d.part_number,
+                "serial": d.serial_number,
+                "dram_id": d.dram_manufacturer_id,
+                "spd_mfr": d.module_manufacturer_id,
+                "date": f"{y:04d}-{w:02d}" if y is not None and w is not None else "",
+            }
+            for key, value in editable_values.items():
+                edit = self.identity_edits.get(key)
+                if edit is None:
+                    continue
+                edit.blockSignals(True)
+                if edit.text() != value:
+                    edit.setText(value)
+                    edit.setCursorPosition(0)
+                edit.blockSignals(False)
             self.base_speed_spin.blockSignals(True)
             self.base_speed_spin.setValue(max(MIN_SPEED, min(MAX_SPEED, rate or 4800)))
             self.base_speed_spin.blockSignals(False)
@@ -1249,11 +1274,35 @@ class JedecPage(QWidget):
                     return
                 canonical = d.set_serial_number(text)
                 description = f"JEDEC: серийный номер → {canonical}"
-            else:
+            elif key == "part":
                 if text == d.part_number:
                     return
                 canonical = d.set_part_number(text)
                 description = f"JEDEC: Part Number → {canonical or 'пусто'}"
+            elif key == "dram_id":
+                if text.upper().removeprefix("0X") == d.dram_manufacturer_id:
+                    return
+                canonical = d.set_dram_manufacturer_id(text)
+                description = f"JEDEC: DRAM manufacturer ID → {canonical}"
+            elif key == "spd_mfr":
+                if text.upper().removeprefix("0X") == d.module_manufacturer_id:
+                    return
+                canonical = d.set_module_manufacturer_id(text)
+                description = f"JEDEC: SPD · module vendor ID → {canonical}"
+            elif key == "date":
+                m = re.fullmatch(
+                    r"\s*(\d{4})\s*(?:[-,./]|\s)\s*(?:(?:неделя|нед\.?|w|W|н)\s*)?(\d{1,2})\s*",
+                    text,
+                )
+                if not m:
+                    raise ValueError("Дата выпуска: введите ГГГГ-НН, например 2024-34 (или «2024, неделя 34»).")
+                year_i, week_i = int(m.group(1)), int(m.group(2))
+                if year_i == d.manufacture_year and week_i == d.manufacture_week:
+                    return
+                canonical = d.set_manufacture_date(year_i, week_i)
+                description = f"JEDEC: дата выпуска → {canonical}"
+            else:
+                return
         except ValueError as exc:
             # Некорректный ввод не меняет SPD: возвращаем поле к значению из образа.
             self._sync_all()
@@ -1809,14 +1858,31 @@ class WelcomePage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addStretch(1)
+        # Прокручиваемая область: при большом списке недавних файлов или
+        # небольшой высоте окна содержимое не сжимается и не перекрывает текст.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setObjectName("HardwareScroll")
+        host = QWidget()
+        host_lay = QVBoxLayout(host)
+        host_lay.setContentsMargins(12, 8, 12, 12)
+        host_lay.setSpacing(0)
+        scroll.setWidget(host)
+        outer.addWidget(scroll)
+        host_lay.addStretch(1)
         card = Card()
-        card.setMaximumWidth(960)
-        card.setMinimumWidth(820)
-        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+        card.setMaximumWidth(980)
+        card.setMinimumWidth(760)
+        # Явная минимальная высота: QLabel с переносом текста внутри вложенных
+        # layout не всегда увеличивает sizeHint карточки, из-за чего нижние
+        # элементы могли наезжать на карточки преимуществ.
+        card.setMinimumHeight(620)
+        self._welcome_card = card
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        host_lay.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(44, 30, 44, 26)
+        lay.setContentsMargins(40, 26, 40, 24)
         lay.setSpacing(10)
         logo = QLabel()
         pix = theme.ASSETS_DIR / "logo.png"
@@ -1830,18 +1896,20 @@ class WelcomePage(QWidget):
             logo.setPixmap(icon("chip", theme.ACCENT, 62).pixmap(62, 62))
         logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(logo, 0, Qt.AlignmentFlag.AlignHCenter)
-        small = label("DDR5 TIMING STUDIO  ·  ВЕРСИЯ 2.0", "MetricLabel")
+        small = label(f"DDR5 TIMING STUDIO  ·  ВЕРСИЯ {__version__}", "MetricLabel")
         small.setAlignment(Qt.AlignmentFlag.AlignCenter)
         small.setStyleSheet(f"color: {theme.ACCENT_INK}; font-size: 11px; letter-spacing: 1.8px;")
         lay.addWidget(small)
         title = label("Редактор SPD DDR5 без лишних сложностей", "EmptyTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet(f"font-size: 29px; font-weight: 700; color: {theme.TEXT};")
+        title.setWordWrap(True)
+        title.setStyleSheet(f"font-size: 28px; font-weight: 700; color: {theme.TEXT};")
         lay.addWidget(title)
         sub = label(
-            "Открывайте 1024-байтные дампы DDR5, наглядно редактируйте XMP 3.0 и AMD EXPO,\n"
+            "Открывайте 1024-байтные дампы DDR5, наглядно редактируйте XMP 3.0 и AMD EXPO, "
             "переносите профили между файлами и храните лучшие настройки в локальной базе.",
             "EmptySubtitle",
+            wrap=True,
         )
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sub.setWordWrap(True)
@@ -1873,7 +1941,8 @@ class WelcomePage(QWidget):
         ):
             f = QFrame()
             f.setObjectName("MetricCard")
-            f.setMinimumHeight(124)
+            f.setMinimumHeight(154)
+            f.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
             fl = QVBoxLayout(f)
             fl.setContentsMargins(13, 11, 13, 11)
             fl.setSpacing(4)
@@ -1881,10 +1950,11 @@ class WelcomePage(QWidget):
             ft = label(f_title, "SectionTitle")
             ft.setStyleSheet("font-size: 13px;")
             ft.setWordWrap(True)
+            ft.setMinimumHeight(34)
             fl.addWidget(ft)
             fs = label(f_sub, "SectionHint", wrap=True)
             fs.setStyleSheet(f"font-size: 11px; color: {theme.MUTED};")
-            fs.setMinimumHeight(42)
+            fs.setMinimumHeight(50)
             fl.addWidget(fs, 1)
             feats.addWidget(f, 1)
         lay.addLayout(feats)
@@ -1895,26 +1965,32 @@ class WelcomePage(QWidget):
         self.recent_host.setVisible(False)
         lay.addWidget(self.recent_host)
         safety = label(
-            "Только работа с файлами: программа не обращается к SMBus и не прошивает модуль. "
-            "Перед перезаписью сохраняется резервная копия, CRC пересчитываются автоматически.",
+            "Основной редактор работает с файлами SPD. Аппаратные операции через Arduino находятся на отдельной "
+            "странице «Планка SPD (Arduino)». Перед перезаписью сохраняется резервная копия, CRC пересчитываются автоматически.",
             "Faint",
             wrap=True,
         )
         safety.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        safety.setMinimumHeight(32)
         lay.addWidget(safety)
-        outer.addStretch(1)
+        host_lay.addStretch(1)
 
     def set_recent(self, paths: list[str]) -> None:
         clear_layout(self.recent_layout)
         paths = [p for p in paths if p][:5]
         self.recent_host.setVisible(bool(paths))
         if not paths:
+            self._welcome_card.setMinimumHeight(620)
             return
+        self._welcome_card.setMinimumHeight(620 + 28 + len(paths) * 39)
         caption = label("НЕДАВНИЕ ФАЙЛЫ", "MetricLabel")
         caption.setContentsMargins(3, 0, 0, 0)
         self.recent_layout.addWidget(caption)
         for path in paths:
-            btn = QPushButton(f"   {Path(path).name}      {Path(path).parent}")
+            p = Path(path)
+            full_text = f"   {p.name}      {p.parent}"
+            btn = QPushButton(full_text)
+            btn.setText(btn.fontMetrics().elidedText(full_text, Qt.TextElideMode.ElideMiddle, 840))
             btn.setObjectName("SecondaryBtn")
             btn.setIcon(icon("file", theme.MUTED, 15))
             btn.setIconSize(QSize(15, 15))
@@ -1922,6 +1998,8 @@ class WelcomePage(QWidget):
             btn.setToolTip(path)
             btn.style().unpolish(btn)
             btn.style().polish(btn)
+            btn.setMinimumHeight(34)
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.setStyleSheet("text-align: left; padding: 7px 11px; font-weight: 500;")
             btn.clicked.connect(lambda checked=False, p=path: self.recent_requested.emit(p))
             self.recent_layout.addWidget(btn)
